@@ -3,6 +3,7 @@
 #include "openstage/stage_dsp.h"
 
 #include "param_smoother.hpp"
+#include "slot_piano.hpp"
 #include "spsc_ring_buffer.hpp"
 
 #include <algorithm>
@@ -130,14 +131,17 @@ struct StageEngine {
     StageEngine& operator=(const StageEngine&) = delete;
 
     void apply_param(uint32_t param_id, float value) noexcept;
-    void apply_midi(const MidiEvent& event) noexcept;
-    void note_on(uint8_t channel, uint8_t note, uint8_t velocity) noexcept;
-    void note_off(uint8_t channel, uint8_t note) noexcept;
-    void all_notes_off() noexcept;
+    void apply_midi(const MidiEvent& event, bool skip_piano) noexcept;
+    void note_on(uint8_t channel, uint8_t note, uint8_t velocity,
+                 bool skip_piano) noexcept;
+    void note_off(uint8_t channel, uint8_t note, bool skip_piano) noexcept;
+    void all_notes_off(bool skip_piano) noexcept;
     void update_slot_gain(std::size_t slot) noexcept;
     void update_master_gain() noexcept;
     void reset_dsp_state() noexcept;
-    void render_sample(float& left, float& right) noexcept;
+    int load_sfz(const char* sfz_path) noexcept;
+    void render_sample(float& left, float& right, float piano_left,
+                       float piano_right) noexcept;
 
     double sample_rate_;
     uint32_t max_block_size_;
@@ -166,6 +170,11 @@ struct StageEngine {
     std::size_t chorus_tap_{0};
     std::size_t reverb_tap_{0};
     std::size_t delay_tap_{0};
+
+    openstage::PianoSlot piano_slot_{};
+    std::unique_ptr<float[]> piano_left_{};
+    std::unique_ptr<float[]> piano_right_{};
+    bool piano_sfz_active_{false};
 
     std::atomic<bool> reset_requested_{false};
 };
@@ -210,6 +219,11 @@ StageEngine::StageEngine(double sample_rate, uint32_t max_block_size)
     delay_right_ = std::make_unique<float[]>(size);
     std::fill_n(delay_left_.get(), size, 0.0f);
     std::fill_n(delay_right_.get(), size, 0.0f);
+
+    piano_left_ = std::make_unique<float[]>(max_block_size_);
+    piano_right_ = std::make_unique<float[]>(max_block_size_);
+    std::fill_n(piano_left_.get(), max_block_size_, 0.0f);
+    std::fill_n(piano_right_.get(), max_block_size_, 0.0f);
 
     const auto make_tap = [this](double seconds) noexcept {
         double samples = sample_rate_ * seconds;
@@ -306,14 +320,17 @@ void StageEngine::apply_param(uint32_t param_id, float value) noexcept {
     }
 }
 
-void StageEngine::note_on(uint8_t channel, uint8_t note,
-                          uint8_t velocity) noexcept {
+void StageEngine::note_on(uint8_t channel, uint8_t note, uint8_t velocity,
+                          bool skip_piano) noexcept {
     if (velocity == 0) {
-        note_off(channel, note);
+        note_off(channel, note, skip_piano);
         return;
     }
 
     for (std::size_t slot_index = 0; slot_index < kSlotCount; ++slot_index) {
+        if (skip_piano && slot_index == 0) {
+            continue;
+        }
         Slot& slot = slots_[slot_index];
         if (note < slot.key_low || note > slot.key_high) {
             continue;
@@ -368,9 +385,13 @@ void StageEngine::note_on(uint8_t channel, uint8_t note,
     }
 }
 
-void StageEngine::note_off(uint8_t channel, uint8_t note) noexcept {
-    for (auto& slot : slots_) {
-        for (auto& voice : slot.voices) {
+void StageEngine::note_off(uint8_t channel, uint8_t note,
+                           bool skip_piano) noexcept {
+    for (std::size_t slot_index = 0; slot_index < kSlotCount; ++slot_index) {
+        if (skip_piano && slot_index == 0) {
+            continue;
+        }
+        for (auto& voice : slots_[slot_index].voices) {
             if (voice.active && voice.note == note &&
                 voice.channel == channel) {
                 voice.envelope.set_coefficient(release_coefficient_);
@@ -380,9 +401,12 @@ void StageEngine::note_off(uint8_t channel, uint8_t note) noexcept {
     }
 }
 
-void StageEngine::all_notes_off() noexcept {
-    for (auto& slot : slots_) {
-        for (auto& voice : slot.voices) {
+void StageEngine::all_notes_off(bool skip_piano) noexcept {
+    for (std::size_t slot_index = 0; slot_index < kSlotCount; ++slot_index) {
+        if (skip_piano && slot_index == 0) {
+            continue;
+        }
+        for (auto& voice : slots_[slot_index].voices) {
             if (voice.active) {
                 voice.envelope.set_coefficient(release_coefficient_);
                 voice.envelope.set_target(0.0f);
@@ -391,7 +415,8 @@ void StageEngine::all_notes_off() noexcept {
     }
 }
 
-void StageEngine::apply_midi(const MidiEvent& event) noexcept {
+void StageEngine::apply_midi(const MidiEvent& event,
+                             bool skip_piano) noexcept {
     if (event.size < 2) {
         return;
     }
@@ -405,17 +430,17 @@ void StageEngine::apply_midi(const MidiEvent& event) noexcept {
     switch (type) {
     case 0x90u: // note on
         if (data2 == 0) {
-            note_off(channel, data1);
+            note_off(channel, data1, skip_piano);
         } else {
-            note_on(channel, data1, data2);
+            note_on(channel, data1, data2, skip_piano);
         }
         break;
     case 0x80u: // note off
-        note_off(channel, data1);
+        note_off(channel, data1, skip_piano);
         break;
     case 0xB0u: // controller
         if (data1 == 120 || data1 == 123) {
-            all_notes_off();
+            all_notes_off(skip_piano);
         }
         break;
     default:
@@ -446,15 +471,33 @@ void StageEngine::reset_dsp_state() noexcept {
 
     std::fill_n(delay_left_.get(), delay_size_, 0.0f);
     std::fill_n(delay_right_.get(), delay_size_, 0.0f);
+    std::fill_n(piano_left_.get(), max_block_size_, 0.0f);
+    std::fill_n(piano_right_.get(), max_block_size_, 0.0f);
     delay_index_ = 0;
     midi_staging_count_ = 0;
+    piano_slot_.reset();
 }
 
-void StageEngine::render_sample(float& left, float& right) noexcept {
-    float mono = 0.0f;
+int StageEngine::load_sfz(const char* sfz_path) noexcept {
+    return piano_slot_.load(sfz_path, sample_rate_, max_block_size_);
+}
 
-    for (auto& slot : slots_) {
+void StageEngine::render_sample(float& left, float& right, float piano_left,
+                                float piano_right) noexcept {
+    float mono = 0.0f;
+    float stereo_left = 0.0f;
+    float stereo_right = 0.0f;
+
+    for (std::size_t slot_index = 0; slot_index < kSlotCount; ++slot_index) {
+        Slot& slot = slots_[slot_index];
         const float slot_gain = slot.gain.next();
+
+        if (slot_index == 0 && piano_sfz_active_) {
+            stereo_left += piano_left * slot_gain;
+            stereo_right += piano_right * slot_gain;
+            continue;
+        }
+
         float slot_sum = 0.0f;
 
         for (auto& voice : slot.voices) {
@@ -495,12 +538,20 @@ void StageEngine::render_sample(float& left, float& right) noexcept {
         mono += slot_sum * slot_gain;
     }
 
-    mono *= master_gain_.next();
+    const float master = master_gain_.next();
+    mono *= master;
+    stereo_left *= master;
+    stereo_right *= master;
+
+    float input_left = mono + stereo_left;
+    float input_right = mono + stereo_right;
 
     const float drive = drive_.next();
     if (drive > 0.0f) {
         const float pre_gain = 1.0f + drive * 7.0f;
-        mono = soft_clip(mono * pre_gain) * (1.0f / (1.0f + drive * 3.0f));
+        const float post_gain = 1.0f / (1.0f + drive * 3.0f);
+        input_left = soft_clip(input_left * pre_gain) * post_gain;
+        input_right = soft_clip(input_right * pre_gain) * post_gain;
     }
 
     const float chorus_mix = chorus_mix_.next();
@@ -528,12 +579,12 @@ void StageEngine::render_sample(float& left, float& right) noexcept {
         chorus_mix * chorus_r + reverb_mix * reverb_r + delay_mix * delay_r;
 
     const float feedback = 0.25f * (delay_mix + reverb_mix);
-    delay_left_[delay_index_] = mono + feedback * delay_l;
-    delay_right_[delay_index_] = mono + feedback * delay_r;
+    delay_left_[delay_index_] = input_left + feedback * delay_l;
+    delay_right_[delay_index_] = input_right + feedback * delay_r;
     delay_index_ = (delay_index_ + 1) & mask;
 
-    left = soft_clip(mono + wet_l);
-    right = soft_clip(mono + wet_r);
+    left = soft_clip(input_left + wet_l);
+    right = soft_clip(input_right + wet_r);
 }
 
 extern "C" STAGE_API StageEngine* stage_create(double sample_rate,
@@ -618,17 +669,66 @@ extern "C" STAGE_API void stage_process(StageEngine* engine, float* out_left,
         ++engine->midi_staging_count_;
     }
 
+    // sfizz requires events to be delay-ordered. The producer queue does not
+    // guarantee that frame offsets are monotonic, so sort the staged events
+    // with an allocation-free stable insertion sort. Stable order preserves
+    // the relative order of events sharing a frame offset.
+    for (std::size_t index = 1; index < engine->midi_staging_count_;
+         ++index) {
+        MidiEvent key = engine->midi_staging_[index];
+        std::size_t position = index;
+        while (position > 0 &&
+               engine->midi_staging_[position - 1].frame_offset >
+                   key.frame_offset) {
+            engine->midi_staging_[position] =
+                engine->midi_staging_[position - 1];
+            --position;
+        }
+        engine->midi_staging_[position] = key;
+    }
+
+    // Publish the active piano instance for this block and pick it up once.
+    engine->piano_slot_.begin_block(frames);
+    const bool sfz_active = engine->piano_slot_.has_instrument();
+    if (sfz_active && !engine->piano_sfz_active_) {
+        // The instrument was just published. Kill any fallback piano voices
+        // so they cannot reappear if the SFZ is later replaced.
+        for (auto& voice : engine->slots_[0].voices) {
+            voice.active = false;
+        }
+        engine->slots_[0].age_counter = 0;
+    }
+    engine->piano_sfz_active_ = sfz_active;
+
+    if (sfz_active) {
+        const Slot& piano = engine->slots_[0];
+        for (std::size_t index = 0; index < engine->midi_staging_count_;
+             ++index) {
+            const MidiEvent& event = engine->midi_staging_[index];
+            engine->piano_slot_.dispatch_midi(
+                event.frame_offset, event.data.data(), event.size,
+                piano.key_low, piano.key_high, piano.transpose);
+        }
+        engine->piano_slot_.render(engine->piano_left_.get(),
+                                   engine->piano_right_.get(), frames);
+    }
+
     std::size_t next_midi = 0;
     for (uint32_t frame = 0; frame < frames; ++frame) {
         while (next_midi < engine->midi_staging_count_ &&
                engine->midi_staging_[next_midi].frame_offset <= frame) {
-            engine->apply_midi(engine->midi_staging_[next_midi]);
+            engine->apply_midi(engine->midi_staging_[next_midi], sfz_active);
             ++next_midi;
         }
 
+        const float piano_left =
+            sfz_active ? engine->piano_left_[frame] : 0.0f;
+        const float piano_right =
+            sfz_active ? engine->piano_right_[frame] : 0.0f;
+
         float left = 0.0f;
         float right = 0.0f;
-        engine->render_sample(left, right);
+        engine->render_sample(left, right, piano_left, piano_right);
         out_left[frame] = left;
         out_right[frame] = right;
     }
@@ -645,7 +745,7 @@ extern "C" STAGE_API int stage_load_sfz(StageEngine* engine,
         return STAGE_ERROR_INVALID_ARGUMENT;
     }
 
-    // Stub: the real implementation will copy the path and hand it to a
-    // worker thread. No file I/O is performed here.
-    return STAGE_ERROR_NOT_IMPLEMENTED;
+    // Worker/control thread only. The new instance is fully constructed and
+    // loaded before it is published to the audio thread.
+    return engine->load_sfz(sfz_path);
 }

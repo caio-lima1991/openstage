@@ -21,7 +21,9 @@
             cmake
             ninja
             pkg-config
+            git
             gdb
+            sfizz
             lv2
             libsndfile
             jack2
@@ -44,8 +46,8 @@
           pname = "openstage";
           version = "0.1.0";
           src = self;
-          nativeBuildInputs = with pkgs; [ cmake ninja pkg-config ];
-          buildInputs = with pkgs; [ libsndfile jack2 lv2 ];
+          nativeBuildInputs = with pkgs; [ cmake ninja pkg-config git ];
+          buildInputs = with pkgs; [ sfizz libsndfile jack2 lv2 ];
           cmakeFlags = [ "-DOPENSTAGE_BUILD_TESTS=OFF" ];
           meta = with pkgs.lib; {
             description = "Open-source stage keyboard and DSP engine";

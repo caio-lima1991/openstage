@@ -1,0 +1,14 @@
+// openstage test fixture: minimal looping sine instrument.
+//
+// The test suite generates sine.wav next to a copy of this file so sfizz can
+// resolve the relative sample path.
+<control>
+<global>
+<region>
+sample=sine.wav
+lokey=0
+hikey=127
+pitch_keycenter=60
+ampeg_attack=0.001
+ampeg_release=0.005
+loop_mode=loop_continuous

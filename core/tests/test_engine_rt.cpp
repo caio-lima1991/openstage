@@ -85,7 +85,8 @@ void test_argument_validation() {
     CHECK(stage_load_sfz(nullptr, "x.sfz") == STAGE_ERROR_INVALID_ARGUMENT);
     CHECK(stage_load_sfz(engine, nullptr) == STAGE_ERROR_INVALID_ARGUMENT);
     CHECK(stage_load_sfz(engine, "") == STAGE_ERROR_INVALID_ARGUMENT);
-    CHECK(stage_load_sfz(engine, "x.sfz") == STAGE_ERROR_NOT_IMPLEMENTED);
+    CHECK(stage_load_sfz(engine, "/__openstage_missing__/x.sfz") ==
+          STAGE_ERROR_IO);
 
     stage_destroy(engine);
 }

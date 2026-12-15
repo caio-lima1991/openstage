@@ -103,7 +103,8 @@ typedef enum StageStatus {
     STAGE_OK = 0,
     STAGE_ERROR_INVALID_ARGUMENT = -1,
     STAGE_ERROR_NOT_IMPLEMENTED = -2,
-    STAGE_ERROR_QUEUE_FULL = -3
+    STAGE_ERROR_QUEUE_FULL = -3,
+    STAGE_ERROR_IO = -4
 } StageStatus;
 
 /* Opaque engine handle. */
@@ -172,11 +173,20 @@ STAGE_API void stage_process(StageEngine* engine, float* out_left,
                              float* out_right, uint32_t num_frames);
 
 /*
- * Load an SFZ instrument.
+ * Load an SFZ instrument into STAGE_SLOT_PIANO.
  *
- * Stub for the future worker-thread loader. This call performs no file I/O
- * on the calling thread and currently returns STAGE_ERROR_NOT_IMPLEMENTED.
- * Returns STAGE_ERROR_INVALID_ARGUMENT for NULL/empty paths.
+ * This entry point MUST be called from a worker/control thread, never from
+ * the audio thread. It performs file I/O and allocates a fresh sfizz
+ * instance on the calling thread, configures it for the engine's sample
+ * rate and block size, and then publishes it atomically. The audio thread
+ * picks up the new instance at the next block boundary.
+ *
+ * The previously published instance is moved to a retirement queue. It is
+ * destroyed later by a worker thread, never inside stage_process().
+ *
+ * Only one loader thread may call this function at a time for a given
+ * engine. Returns STAGE_OK on success, STAGE_ERROR_INVALID_ARGUMENT for
+ * NULL/empty paths, or STAGE_ERROR_IO if the SFZ file could not be loaded.
  */
 STAGE_API int stage_load_sfz(StageEngine* engine, const char* sfz_path);
 

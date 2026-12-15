@@ -22,24 +22,36 @@ endif()
 option(OPENSTAGE_ENABLE_SANITIZERS
        "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(OPENSTAGE_BUILD_TESTS "Build the openstage test suite" ON)
+option(OPENSTAGE_FORCE_FETCH_SFIZZ
+       "Build sfizz from source instead of using a system installation" OFF)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    add_compile_options(-Wall -Wextra -Wpedantic)
+    add_library(openstage_warnings INTERFACE)
+    target_compile_options(openstage_warnings INTERFACE
+        -Wall -Wextra -Wpedantic)
 elseif(MSVC)
-    add_compile_options(/W4 /permissive-)
+    add_library(openstage_warnings INTERFACE)
+    target_compile_options(openstage_warnings INTERFACE /W4 /permissive-)
+else()
+    add_library(openstage_warnings INTERFACE)
 endif()
 
+# Sanitizer flags are attached to our own targets through an interface
+# library. Third-party targets (notably sfizz) must not inherit them.
+add_library(openstage_sanitizers INTERFACE)
 if(OPENSTAGE_ENABLE_SANITIZERS)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         message(FATAL_ERROR
             "OPENSTAGE_ENABLE_SANITIZERS requires GCC or Clang")
     endif()
-    add_compile_options(
+    target_compile_options(openstage_sanitizers INTERFACE
         -fsanitize=address,undefined
         -fno-omit-frame-pointer
         -fno-sanitize-recover=all
     )
-    add_link_options(-fsanitize=address,undefined)
+    target_link_options(openstage_sanitizers INTERFACE
+        -fsanitize=address,undefined
+    )
 endif()
 
 if(OPENSTAGE_BUILD_TESTS)
