@@ -25,6 +25,7 @@
             gdb
             sfizz
             lv2
+            lv2lint
             libsndfile
             jack2
             pipewire

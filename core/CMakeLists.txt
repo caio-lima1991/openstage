@@ -131,6 +131,33 @@ if(MSVC)
     target_compile_definitions(openstage_core PRIVATE OPENSTAGE_BUILD_SHARED)
 endif()
 
+# Static core for embedding into self-contained plugin bundles (LV2, VST3, ...).
+# EXCLUDE_FROM_ALL keeps it out of the default build unless a plugin uses it.
+add_library(openstage_core_static STATIC EXCLUDE_FROM_ALL
+    src/engine.cpp
+    src/slot_piano.cpp
+)
+add_library(openstage::core_static ALIAS openstage_core_static)
+
+target_compile_features(openstage_core_static PUBLIC cxx_std_20)
+target_include_directories(openstage_core_static
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_link_libraries(openstage_core_static PRIVATE
+    openstage_warnings
+    ${OPENSTAGE_SFIZZ_TARGET}
+)
+if(OPENSTAGE_ENABLE_SANITIZERS)
+    target_link_libraries(openstage_core_static PRIVATE openstage_sanitizers)
+endif()
+
+set_target_properties(openstage_core_static PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN YES
+)
+
 install(TARGETS openstage_core
     EXPORT openstageTargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

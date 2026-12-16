@@ -1,0 +1,136 @@
+@prefix atom: <http://lv2plug.in/ns/ext/atom#> .
+@prefix bufsz: <http://lv2plug.in/ns/ext/buf-size#> .
+@prefix doap: <http://usefulinc.com/ns/doap#> .
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix lv2: <http://lv2plug.in/ns/lv2core#> .
+@prefix midi: <http://lv2plug.in/ns/ext/midi#> .
+@prefix opts: <http://lv2plug.in/ns/ext/options#> .
+@prefix patch: <http://lv2plug.in/ns/ext/patch#> .
+@prefix pg: <http://lv2plug.in/ns/ext/port-groups#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix rsz: <http://lv2plug.in/ns/ext/resize-port#> .
+@prefix state: <http://lv2plug.in/ns/ext/state#> .
+@prefix units: <http://lv2plug.in/ns/extensions/units#> .
+@prefix urid: <http://lv2plug.in/ns/ext/urid#> .
+@prefix worker: <http://lv2plug.in/ns/ext/worker#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<@OPENSTAGE_LV2_URI@>
+    a lv2:Plugin, lv2:InstrumentPlugin ;
+    doap:name "OpenStage" ;
+    doap:description "Open-source stage keyboard with an SFZ-backed piano slot." ;
+    doap:license <https://spdx.org/licenses/GPL-3.0-or-later.html> ;
+    doap:maintainer [
+        a foaf:Person ;
+        foaf:name "OpenStage Contributors" ;
+        foaf:homepage <https://openstage.audio/> ;
+        foaf:mbox <mailto:maintainers@openstage.audio>
+    ] ;
+    lv2:project <https://openstage.audio/> ;
+    lv2:minorVersion @PROJECT_VERSION_MINOR@ ;
+    lv2:microVersion @PROJECT_VERSION_PATCH@ ;
+    lv2:requiredFeature urid:map, worker:schedule ;
+    lv2:optionalFeature bufsz:boundedBlockLength,
+        lv2:hardRTCapable, opts:options, state:freePath, state:mapPath,
+        urid:unmap ;
+    lv2:extensionData state:interface, worker:interface ;
+    opts:supportedOption bufsz:maxBlockLength, bufsz:sequenceSize ;
+    patch:writable <@OPENSTAGE_LV2_SFZ_URI@> ;
+    patch:readable <@OPENSTAGE_LV2_SFZ_URI@> ;
+    lv2:port [
+        a atom:AtomPort, lv2:InputPort ;
+        lv2:index 0 ;
+        lv2:symbol "midi_in" ;
+        lv2:name "MIDI In" ;
+        atom:bufferType atom:Sequence ;
+        atom:supports midi:MidiEvent, patch:Message
+    ] , [
+        a atom:AtomPort, lv2:OutputPort ;
+        lv2:index 1 ;
+        lv2:symbol "notify_out" ;
+        lv2:name "Notifications" ;
+        atom:bufferType atom:Sequence ;
+        atom:supports patch:Message ;
+        rsz:minimumSize 8192
+    ] , [
+        a lv2:AudioPort, lv2:OutputPort ;
+        lv2:index 2 ;
+        lv2:symbol "out_left" ;
+        lv2:name "Left Output" ;
+        lv2:designation pg:left
+    ] , [
+        a lv2:AudioPort, lv2:OutputPort ;
+        lv2:index 3 ;
+        lv2:symbol "out_right" ;
+        lv2:name "Right Output" ;
+        lv2:designation pg:right
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 4 ;
+        lv2:symbol "master_gain" ;
+        lv2:name "Master Gain" ;
+        lv2:default 1.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 4.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 5 ;
+        lv2:symbol "piano_enable" ;
+        lv2:name "Piano Enable" ;
+        lv2:default 1.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        lv2:portProperty lv2:toggled ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 6 ;
+        lv2:symbol "piano_volume" ;
+        lv2:name "Piano Volume" ;
+        lv2:default 0.7 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 4.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 7 ;
+        lv2:symbol "piano_transpose" ;
+        lv2:name "Piano Transpose" ;
+        lv2:default 0.0 ;
+        lv2:minimum -24.0 ;
+        lv2:maximum 24.0 ;
+        lv2:portProperty lv2:integer ;
+        units:unit units:semitone12TET
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 8 ;
+        lv2:symbol "piano_key_low" ;
+        lv2:name "Piano Key Low" ;
+        lv2:default 0.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 127.0 ;
+        lv2:portProperty lv2:integer ;
+        units:unit units:midiNote
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 9 ;
+        lv2:symbol "piano_key_high" ;
+        lv2:name "Piano Key High" ;
+        lv2:default 127.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 127.0 ;
+        lv2:portProperty lv2:integer ;
+        units:unit units:midiNote
+    ] .
+
+<https://openstage.audio/>
+    a doap:Project ;
+    doap:name "OpenStage" .
+
+<@OPENSTAGE_LV2_SFZ_URI@>
+    a lv2:Parameter ;
+    rdfs:label "SFZ Instrument" ;
+    rdfs:comment "Absolute path of the .sfz instrument loaded in the piano slot." ;
+    rdfs:range atom:Path .

@@ -22,6 +22,7 @@ endif()
 option(OPENSTAGE_ENABLE_SANITIZERS
        "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(OPENSTAGE_BUILD_TESTS "Build the openstage test suite" ON)
+option(OPENSTAGE_BUILD_LV2 "Build the OpenStage LV2 plugin bundle" ON)
 option(OPENSTAGE_FORCE_FETCH_SFIZZ
        "Build sfizz from source instead of using a system installation" OFF)
 
@@ -59,3 +60,7 @@ if(OPENSTAGE_BUILD_TESTS)
 endif()
 
 add_subdirectory(core)
+
+if(OPENSTAGE_BUILD_LV2)
+    add_subdirectory(lv2)
+endif()
