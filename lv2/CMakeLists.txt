@@ -29,6 +29,7 @@ set(OPENSTAGE_LV2_INSTALL_DIR
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(OPENSTAGE_LV2_PC REQUIRED IMPORTED_TARGET lv2)
 pkg_get_variable(OPENSTAGE_LV2_SPEC_DIR lv2 lv2dir)
+pkg_get_variable(OPENSTAGE_LV2_INCLUDE_DIR lv2 includedir)
 
 file(MAKE_DIRECTORY "${OPENSTAGE_LV2_BUNDLE_DIR}")
 
@@ -47,6 +48,9 @@ add_library(openstage_lv2 MODULE
     lv2_plugin.cpp
 )
 target_compile_features(openstage_lv2 PRIVATE cxx_std_20)
+target_include_directories(openstage_lv2 PRIVATE
+    "${OPENSTAGE_LV2_INCLUDE_DIR}"
+)
 target_compile_definitions(openstage_lv2 PRIVATE
     OPENSTAGE_LV2_URI="${OPENSTAGE_LV2_URI}"
 )
@@ -102,9 +106,44 @@ if(OPENSTAGE_BUILD_TESTS)
                 -E warn
                 "${OPENSTAGE_LV2_URI}"
         )
+        set(_openstage_lv2lint_env
+            "LV2_PATH=${OPENSTAGE_LV2_SPEC_DIR}:$ENV{LV2_PATH}")
+        if(OPENSTAGE_ENABLE_SANITIZERS)
+            # lv2lint is a non-instrumented executable that dlopens the
+            # sanitizer-built plugin module. Preload the ASan runtime so the
+            # module's instrumentation symbols resolve. Leak checking is
+            # disabled here because lv2lint/lilv itself retains allocations
+            # at exit; the engine tests run with full leak detection enabled.
+            set(_openstage_sanitizer_preload "")
+            foreach(_candidate
+                    libclang_rt.asan-x86_64.so
+                    libclang_rt.asan-aarch64.so
+                    libasan.so)
+                execute_process(
+                    COMMAND "${CMAKE_C_COMPILER}"
+                        "-print-file-name=${_candidate}"
+                    OUTPUT_VARIABLE _openstage_sanitizer_path
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET)
+                if(IS_ABSOLUTE "${_openstage_sanitizer_path}"
+                   AND EXISTS "${_openstage_sanitizer_path}")
+                    list(APPEND _openstage_sanitizer_preload
+                        "${_openstage_sanitizer_path}")
+                endif()
+            endforeach()
+            if(_openstage_sanitizer_preload)
+                list(JOIN _openstage_sanitizer_preload ":" _preload)
+                list(APPEND _openstage_lv2lint_env
+                    "LD_PRELOAD=${_preload}"
+                    "ASAN_OPTIONS=detect_leaks=0")
+            else()
+                message(STATUS
+                    "openstage: ASan runtime not found; lv2lint may fail to "
+                    "load the sanitizer-built module")
+            endif()
+        endif()
         set_tests_properties(openstage.lv2lint PROPERTIES
-            ENVIRONMENT
-                "LV2_PATH=${OPENSTAGE_LV2_SPEC_DIR}:$ENV{LV2_PATH}"
+            ENVIRONMENT "${_openstage_lv2lint_env}"
         )
     else()
         message(STATUS

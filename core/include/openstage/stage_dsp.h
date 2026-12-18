@@ -60,6 +60,14 @@ typedef enum StageSlotId {
  *   key low/high        0 .. 127 (inclusive)
  *   transpose           -24 .. +24 semitones
  *   FX mixes/drive      0.0 .. 1.0
+ *   organ/synth volume  -120 .. +12 dB (mapped to linear slot gain)
+ *   organ drawbars      0 .. 8 (default upper manual 8,8,6,0,0,0,0,0,0)
+ *   organ percussion    >= 0.5 means enabled
+ *   organ Leslie speed  StageLeslieSpeed (default slow)
+ *   synth waveform      StageSynthWaveform
+ *   synth cutoff        20 .. 20000 Hz
+ *   synth resonance     0.0 .. 1.0 (normalized)
+ *   synth attack/release 0 .. 5000 ms
  */
 typedef enum StageParamId {
     STAGE_PARAM_MASTER_GAIN = 0,
@@ -95,8 +103,56 @@ typedef enum StageParamId {
     STAGE_PARAM_FX_REVERB_MIX = 202,
     STAGE_PARAM_FX_CHORUS_MIX = 203,
 
-    STAGE_PARAM_COUNT = 204
+    /* Organ slot (setBfree tonewheel organ). */
+    STAGE_PARAM_ORGAN_ENABLE = 300,
+    STAGE_PARAM_ORGAN_VOLUME_DB = 301,
+    STAGE_PARAM_ORGAN_TRANSPOSE = 302,
+    STAGE_PARAM_ORGAN_KEY_LOW = 303,
+    STAGE_PARAM_ORGAN_KEY_HIGH = 304,
+
+    STAGE_PARAM_ORGAN_DRAWBAR_BASE = 305,
+    STAGE_PARAM_ORGAN_DRAWBAR_0 = 305,
+    STAGE_PARAM_ORGAN_DRAWBAR_1 = 306,
+    STAGE_PARAM_ORGAN_DRAWBAR_2 = 307,
+    STAGE_PARAM_ORGAN_DRAWBAR_3 = 308,
+    STAGE_PARAM_ORGAN_DRAWBAR_4 = 309,
+    STAGE_PARAM_ORGAN_DRAWBAR_5 = 310,
+    STAGE_PARAM_ORGAN_DRAWBAR_6 = 311,
+    STAGE_PARAM_ORGAN_DRAWBAR_7 = 312,
+    STAGE_PARAM_ORGAN_DRAWBAR_8 = 313,
+    STAGE_PARAM_ORGAN_PERCUSSION = 314,
+    STAGE_PARAM_ORGAN_PERCUSSION_ENABLE = 314,
+    STAGE_PARAM_ORGAN_LESLIE_SPEED = 315,
+
+    /* Synth slot (built-in PolyBLEP subtractive synth). */
+    STAGE_PARAM_SYNTH_ENABLE = 400,
+    STAGE_PARAM_SYNTH_VOLUME_DB = 401,
+    STAGE_PARAM_SYNTH_TRANSPOSE = 402,
+    STAGE_PARAM_SYNTH_KEY_LOW = 403,
+    STAGE_PARAM_SYNTH_KEY_HIGH = 404,
+    STAGE_PARAM_SYNTH_WAVEFORM = 405,
+    STAGE_PARAM_SYNTH_CUTOFF_HZ = 406,
+    STAGE_PARAM_SYNTH_RESONANCE = 407,
+    STAGE_PARAM_SYNTH_ATTACK_MS = 408,
+    STAGE_PARAM_SYNTH_RELEASE_MS = 409,
+
+    STAGE_PARAM_COUNT = 410
 } StageParamId;
+
+/* Organ Leslie speed control values (STAGE_PARAM_ORGAN_LESLIE_SPEED). */
+typedef enum StageLeslieSpeed {
+    STAGE_LESLIE_SPEED_SLOW = 0,
+    STAGE_LESLIE_SPEED_FAST = 1,
+    STAGE_LESLIE_SPEED_STOP = 2
+} StageLeslieSpeed;
+
+/* Synth oscillator waveform values (STAGE_PARAM_SYNTH_WAVEFORM). */
+typedef enum StageSynthWaveform {
+    STAGE_SYNTH_WAVE_SINE = 0,
+    STAGE_SYNTH_WAVE_SAW = 1,
+    STAGE_SYNTH_WAVE_SQUARE = 2,
+    STAGE_SYNTH_WAVE_TRIANGLE = 3
+} StageSynthWaveform;
 
 /* Status codes returned by int-returning entry points. */
 typedef enum StageStatus {

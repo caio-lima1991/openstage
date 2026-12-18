@@ -46,14 +46,10 @@ constexpr uint32_t kPortNotifyOut = 1;
 constexpr uint32_t kPortOutLeft = 2;
 constexpr uint32_t kPortOutRight = 3;
 constexpr uint32_t kPortMasterGain = 4;
-constexpr uint32_t kPortPianoEnable = 5;
-constexpr uint32_t kPortPianoVolume = 6;
-constexpr uint32_t kPortPianoTranspose = 7;
-constexpr uint32_t kPortPianoKeyLow = 8;
-constexpr uint32_t kPortPianoKeyHigh = 9;
-constexpr uint32_t kPortCount = 10;
+constexpr uint32_t kPortCount = 36;
 
-constexpr std::size_t kControlCount = 6;
+constexpr std::size_t kControlCount =
+    static_cast<std::size_t>(kPortCount - kPortMasterGain);
 constexpr uint32_t kDefaultMaxBlock = 8192;
 constexpr uint32_t kMaxEngineBlock = 65536;
 constexpr uint32_t kDefaultNotifyCapacity = 8192;
@@ -67,6 +63,32 @@ constexpr StageParamId kControlParams[kControlCount] = {
     STAGE_PARAM_SLOT_TRANSPOSE_PIANO,
     STAGE_PARAM_SLOT_KEY_LOW_PIANO,
     STAGE_PARAM_SLOT_KEY_HIGH_PIANO,
+    STAGE_PARAM_ORGAN_ENABLE,
+    STAGE_PARAM_ORGAN_VOLUME_DB,
+    STAGE_PARAM_ORGAN_TRANSPOSE,
+    STAGE_PARAM_ORGAN_KEY_LOW,
+    STAGE_PARAM_ORGAN_KEY_HIGH,
+    STAGE_PARAM_ORGAN_DRAWBAR_0,
+    STAGE_PARAM_ORGAN_DRAWBAR_1,
+    STAGE_PARAM_ORGAN_DRAWBAR_2,
+    STAGE_PARAM_ORGAN_DRAWBAR_3,
+    STAGE_PARAM_ORGAN_DRAWBAR_4,
+    STAGE_PARAM_ORGAN_DRAWBAR_5,
+    STAGE_PARAM_ORGAN_DRAWBAR_6,
+    STAGE_PARAM_ORGAN_DRAWBAR_7,
+    STAGE_PARAM_ORGAN_DRAWBAR_8,
+    STAGE_PARAM_ORGAN_PERCUSSION,
+    STAGE_PARAM_ORGAN_LESLIE_SPEED,
+    STAGE_PARAM_SYNTH_ENABLE,
+    STAGE_PARAM_SYNTH_VOLUME_DB,
+    STAGE_PARAM_SYNTH_TRANSPOSE,
+    STAGE_PARAM_SYNTH_KEY_LOW,
+    STAGE_PARAM_SYNTH_KEY_HIGH,
+    STAGE_PARAM_SYNTH_WAVEFORM,
+    STAGE_PARAM_SYNTH_CUTOFF_HZ,
+    STAGE_PARAM_SYNTH_RESONANCE,
+    STAGE_PARAM_SYNTH_ATTACK_MS,
+    STAGE_PARAM_SYNTH_RELEASE_MS,
 };
 
 // All URIs are mapped once, during instantiate().  The audio thread only
@@ -205,16 +227,11 @@ public:
         case kPortOutRight:
             out_right_ = static_cast<float*>(data);
             break;
-        case kPortMasterGain:
-        case kPortPianoEnable:
-        case kPortPianoVolume:
-        case kPortPianoTranspose:
-        case kPortPianoKeyLow:
-        case kPortPianoKeyHigh:
-            control_ports_[port - kPortMasterGain] =
-                static_cast<float*>(data);
-            break;
         default:
+            if (port >= kPortMasterGain && port < kPortCount) {
+                control_ports_[port - kPortMasterGain] =
+                    static_cast<float*>(data);
+            }
             break;
         }
     }

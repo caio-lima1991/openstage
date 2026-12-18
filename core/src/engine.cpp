@@ -3,7 +3,9 @@
 #include "openstage/stage_dsp.h"
 
 #include "param_smoother.hpp"
+#include "slot_organ.hpp"
 #include "slot_piano.hpp"
+#include "slot_synth.hpp"
 #include "spsc_ring_buffer.hpp"
 
 #include <algorithm>
@@ -52,6 +54,46 @@ constexpr uint32_t kFxReverbMixId =
 constexpr uint32_t kFxChorusMixId =
     static_cast<uint32_t>(STAGE_PARAM_FX_CHORUS_MIX);
 
+constexpr uint32_t kOrganEnableId =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_ENABLE);
+constexpr uint32_t kOrganVolumeDbId =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_VOLUME_DB);
+constexpr uint32_t kOrganTransposeId =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_TRANSPOSE);
+constexpr uint32_t kOrganKeyLowId =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_KEY_LOW);
+constexpr uint32_t kOrganKeyHighId =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_KEY_HIGH);
+constexpr uint32_t kOrganDrawbarBase =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_DRAWBAR_BASE);
+constexpr uint32_t kOrganDrawbarEnd =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_DRAWBAR_0) + 9u;
+constexpr uint32_t kOrganPercussionId =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_PERCUSSION);
+constexpr uint32_t kOrganLeslieSpeedId =
+    static_cast<uint32_t>(STAGE_PARAM_ORGAN_LESLIE_SPEED);
+
+constexpr uint32_t kSynthEnableId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_ENABLE);
+constexpr uint32_t kSynthVolumeDbId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_VOLUME_DB);
+constexpr uint32_t kSynthTransposeId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_TRANSPOSE);
+constexpr uint32_t kSynthKeyLowId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_KEY_LOW);
+constexpr uint32_t kSynthKeyHighId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_KEY_HIGH);
+constexpr uint32_t kSynthWaveformId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_WAVEFORM);
+constexpr uint32_t kSynthCutoffHzId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_CUTOFF_HZ);
+constexpr uint32_t kSynthResonanceId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_RESONANCE);
+constexpr uint32_t kSynthAttackMsId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_ATTACK_MS);
+constexpr uint32_t kSynthReleaseMsId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_RELEASE_MS);
+
 struct MidiEvent {
     uint32_t frame_offset{0};
     uint8_t size{0};
@@ -93,6 +135,12 @@ bool is_known_param(uint32_t id) noexcept {
         in_slot_range(id, kSlotKeyLowBase) ||
         in_slot_range(id, kSlotKeyHighBase) ||
         in_slot_range(id, kSlotTransposeBase)) {
+        return true;
+    }
+    if (id >= kOrganEnableId && id <= kOrganLeslieSpeedId) {
+        return true;
+    }
+    if (id >= kSynthEnableId && id <= kSynthReleaseMsId) {
         return true;
     }
     return id == kFxDriveId || id == kFxDelayMixId || id == kFxReverbMixId ||
@@ -138,6 +186,7 @@ struct StageEngine {
     void all_notes_off(bool skip_piano) noexcept;
     void update_slot_gain(std::size_t slot) noexcept;
     void update_master_gain() noexcept;
+    void set_slot_enabled(std::size_t slot, bool enabled) noexcept;
     void reset_dsp_state() noexcept;
     int load_sfz(const char* sfz_path) noexcept;
     void render_sample(float& left, float& right, float piano_left,
@@ -145,6 +194,10 @@ struct StageEngine {
 
     double sample_rate_;
     uint32_t max_block_size_;
+
+    openstage::OrganSlot organ_slot_;
+    openstage::SynthSlot synth_slot_;
+    bool organ_bypassed_{false};
 
     std::array<Slot, kSlotCount> slots_{};
     openstage::ParamSmoother master_gain_{};
@@ -180,7 +233,10 @@ struct StageEngine {
 };
 
 StageEngine::StageEngine(double sample_rate, uint32_t max_block_size)
-    : sample_rate_(sample_rate), max_block_size_(max_block_size) {
+    : sample_rate_(sample_rate),
+      max_block_size_(max_block_size),
+      organ_slot_(sample_rate),
+      synth_slot_(sample_rate) {
     attack_coefficient_ =
         openstage::ParamSmoother::coefficient_for(sample_rate_, kEnvelopeAttackMs);
     release_coefficient_ = openstage::ParamSmoother::coefficient_for(
@@ -250,6 +306,22 @@ void StageEngine::update_slot_gain(std::size_t slot) noexcept {
     target.gain.set_target(target.enabled ? target.volume : 0.0f);
 }
 
+void StageEngine::set_slot_enabled(std::size_t slot_index,
+                                   bool enabled) noexcept {
+    Slot& slot = slots_[slot_index];
+    if (slot.enabled == enabled) {
+        return;
+    }
+    slot.enabled = enabled;
+    update_slot_gain(slot_index);
+    if (slot_index == 1) {
+        organ_slot_.set_enabled(enabled);
+        organ_bypassed_ = false;
+    } else if (slot_index == 2) {
+        synth_slot_.set_enabled(enabled);
+    }
+}
+
 void StageEngine::apply_param(uint32_t param_id, float value) noexcept {
     if (!std::isfinite(value)) {
         return;
@@ -273,8 +345,7 @@ void StageEngine::apply_param(uint32_t param_id, float value) noexcept {
     }
     if (in_slot_range(param_id, kSlotEnableBase)) {
         const auto slot = static_cast<std::size_t>(param_id - kSlotEnableBase);
-        slots_[slot].enabled = value >= 0.5f;
-        update_slot_gain(slot);
+        set_slot_enabled(slot, value >= 0.5f);
         return;
     }
     if (in_slot_range(param_id, kSlotKeyLowBase)) {
@@ -318,6 +389,116 @@ void StageEngine::apply_param(uint32_t param_id, float value) noexcept {
         chorus_mix_.set_target(clampf(value, 0.0f, 1.0f));
         return;
     }
+
+    const auto apply_volume_db = [this](std::size_t slot, float db) {
+        const float clamped = clampf(db, -120.0f, 12.0f);
+        const float linear =
+            clamped <= -120.0f ? 0.0f
+                               : clampf(std::pow(10.0f, clamped / 20.0f),
+                                        0.0f, kMaxGain);
+        slots_[slot].volume = linear;
+        update_slot_gain(slot);
+    };
+    const auto apply_key_low = [this](std::size_t slot, float raw) {
+        const int key = std::clamp(static_cast<int>(std::lround(raw)), 0, 127);
+        slots_[slot].key_low = static_cast<uint8_t>(key);
+        if (slots_[slot].key_low > slots_[slot].key_high) {
+            slots_[slot].key_high = slots_[slot].key_low;
+        }
+    };
+    const auto apply_key_high = [this](std::size_t slot, float raw) {
+        const int key = std::clamp(static_cast<int>(std::lround(raw)), 0, 127);
+        slots_[slot].key_high = static_cast<uint8_t>(key);
+        if (slots_[slot].key_high < slots_[slot].key_low) {
+            slots_[slot].key_low = slots_[slot].key_high;
+        }
+    };
+    const auto apply_transpose = [this](std::size_t slot, float raw) {
+        slots_[slot].transpose =
+            std::clamp(static_cast<int>(std::lround(raw)), kMinTranspose,
+                       kMaxTranspose);
+    };
+
+    if (param_id == kOrganEnableId) {
+        set_slot_enabled(1, value >= 0.5f);
+        return;
+    }
+    if (param_id == kOrganVolumeDbId) {
+        apply_volume_db(1, value);
+        return;
+    }
+    if (param_id == kOrganTransposeId) {
+        apply_transpose(1, value);
+        return;
+    }
+    if (param_id == kOrganKeyLowId) {
+        apply_key_low(1, value);
+        return;
+    }
+    if (param_id == kOrganKeyHighId) {
+        apply_key_high(1, value);
+        return;
+    }
+    if (param_id >= kOrganDrawbarBase && param_id < kOrganDrawbarEnd) {
+        const int index =
+            static_cast<int>(param_id - static_cast<uint32_t>(STAGE_PARAM_ORGAN_DRAWBAR_0));
+        const int level = std::clamp(static_cast<int>(std::lround(value)), 0, 8);
+        organ_slot_.set_drawbar(index, level);
+        return;
+    }
+    if (param_id == kOrganPercussionId) {
+        organ_slot_.set_percussion(value >= 0.5f);
+        return;
+    }
+    if (param_id == kOrganLeslieSpeedId) {
+        const int speed =
+            std::clamp(static_cast<int>(std::lround(value)), 0, 2);
+        organ_slot_.set_leslie_speed(speed);
+        return;
+    }
+
+    if (param_id == kSynthEnableId) {
+        set_slot_enabled(2, value >= 0.5f);
+        return;
+    }
+    if (param_id == kSynthVolumeDbId) {
+        apply_volume_db(2, value);
+        return;
+    }
+    if (param_id == kSynthTransposeId) {
+        apply_transpose(2, value);
+        return;
+    }
+    if (param_id == kSynthKeyLowId) {
+        apply_key_low(2, value);
+        return;
+    }
+    if (param_id == kSynthKeyHighId) {
+        apply_key_high(2, value);
+        return;
+    }
+    if (param_id == kSynthWaveformId) {
+        const int waveform =
+            std::clamp(static_cast<int>(std::lround(value)), 0, 3);
+        synth_slot_.set_waveform(waveform);
+        return;
+    }
+    if (param_id == kSynthCutoffHzId) {
+        synth_slot_.set_cutoff_hz(clampf(value, 20.0f, 20000.0f));
+        return;
+    }
+    if (param_id == kSynthResonanceId) {
+        synth_slot_.set_resonance(clampf(value, 0.0f, 1.0f));
+        return;
+    }
+    if (param_id == kSynthAttackMsId) {
+        synth_slot_.set_attack_ms(clampf(value, 0.0f, 5000.0f));
+        return;
+    }
+    if (param_id == kSynthReleaseMsId) {
+        synth_slot_.set_release_ms(clampf(value, 0.0f, 5000.0f));
+        return;
+    }
 }
 
 void StageEngine::note_on(uint8_t channel, uint8_t note, uint8_t velocity,
@@ -326,91 +507,84 @@ void StageEngine::note_on(uint8_t channel, uint8_t note, uint8_t velocity,
         note_off(channel, note, skip_piano);
         return;
     }
+    if (skip_piano) {
+        return;
+    }
 
-    for (std::size_t slot_index = 0; slot_index < kSlotCount; ++slot_index) {
-        if (skip_piano && slot_index == 0) {
-            continue;
-        }
-        Slot& slot = slots_[slot_index];
-        if (note < slot.key_low || note > slot.key_high) {
-            continue;
-        }
-        const int transposed = static_cast<int>(note) + slot.transpose;
-        if (transposed < 0 || transposed > 127) {
-            continue;
-        }
+    Slot& slot = slots_[0];
+    if (note < slot.key_low || note > slot.key_high) {
+        return;
+    }
+    const int transposed = static_cast<int>(note) + slot.transpose;
+    if (transposed < 0 || transposed > 127) {
+        return;
+    }
 
-        const double frequency =
-            440.0 * std::exp2((static_cast<double>(transposed) - 69.0) / 12.0);
-        const double nyquist_limit = sample_rate_ * 0.45;
-        const double limited_frequency = std::min(frequency, nyquist_limit);
-        const float increment =
-            static_cast<float>(limited_frequency / sample_rate_);
+    const double frequency =
+        440.0 * std::exp2((static_cast<double>(transposed) - 69.0) / 12.0);
+    const double nyquist_limit = sample_rate_ * 0.45;
+    const double limited_frequency = std::min(frequency, nyquist_limit);
+    const float increment =
+        static_cast<float>(limited_frequency / sample_rate_);
 
-        Voice* voice = nullptr;
+    Voice* voice = nullptr;
+    for (auto& candidate : slot.voices) {
+        if (candidate.active && candidate.note == note &&
+            candidate.channel == channel) {
+            voice = &candidate;
+            break;
+        }
+    }
+    if (voice == nullptr) {
         for (auto& candidate : slot.voices) {
-            if (candidate.active && candidate.note == note &&
-                candidate.channel == channel) {
+            if (!candidate.active) {
                 voice = &candidate;
                 break;
             }
         }
-        if (voice == nullptr) {
-            for (auto& candidate : slot.voices) {
-                if (!candidate.active) {
-                    voice = &candidate;
-                    break;
-                }
-            }
-        }
-        if (voice == nullptr) {
-            voice = &slot.voices[0];
-            for (auto& candidate : slot.voices) {
-                if (candidate.age < voice->age) {
-                    voice = &candidate;
-                }
-            }
-        }
-
-        ++slot.age_counter;
-        voice->active = true;
-        voice->note = note;
-        voice->channel = channel;
-        voice->phase = 0.0f;
-        voice->phase_increment = increment;
-        voice->age = slot.age_counter;
-        voice->envelope.reset(0.0f);
-        voice->envelope.set_coefficient(attack_coefficient_);
-        voice->envelope.set_target(static_cast<float>(velocity) / 127.0f);
     }
+    if (voice == nullptr) {
+        voice = &slot.voices[0];
+        for (auto& candidate : slot.voices) {
+            if (candidate.age < voice->age) {
+                voice = &candidate;
+            }
+        }
+    }
+
+    ++slot.age_counter;
+    voice->active = true;
+    voice->note = note;
+    voice->channel = channel;
+    voice->phase = 0.0f;
+    voice->phase_increment = increment;
+    voice->age = slot.age_counter;
+    voice->envelope.reset(0.0f);
+    voice->envelope.set_coefficient(attack_coefficient_);
+    voice->envelope.set_target(static_cast<float>(velocity) / 127.0f);
 }
 
 void StageEngine::note_off(uint8_t channel, uint8_t note,
                            bool skip_piano) noexcept {
-    for (std::size_t slot_index = 0; slot_index < kSlotCount; ++slot_index) {
-        if (skip_piano && slot_index == 0) {
-            continue;
-        }
-        for (auto& voice : slots_[slot_index].voices) {
-            if (voice.active && voice.note == note &&
-                voice.channel == channel) {
-                voice.envelope.set_coefficient(release_coefficient_);
-                voice.envelope.set_target(0.0f);
-            }
+    if (skip_piano) {
+        return;
+    }
+    for (auto& voice : slots_[0].voices) {
+        if (voice.active && voice.note == note && voice.channel == channel) {
+            voice.envelope.set_coefficient(release_coefficient_);
+            voice.envelope.set_target(0.0f);
         }
     }
 }
 
 void StageEngine::all_notes_off(bool skip_piano) noexcept {
-    for (std::size_t slot_index = 0; slot_index < kSlotCount; ++slot_index) {
-        if (skip_piano && slot_index == 0) {
-            continue;
-        }
-        for (auto& voice : slots_[slot_index].voices) {
-            if (voice.active) {
-                voice.envelope.set_coefficient(release_coefficient_);
-                voice.envelope.set_target(0.0f);
-            }
+    if (skip_piano) {
+        return;
+    }
+    for (auto& voice : slots_[0].voices) {
+        if (voice.active) {
+            voice.envelope.set_coefficient(release_coefficient_);
+            voice.envelope.set_target(0.0f);
         }
     }
 }
@@ -426,21 +600,33 @@ void StageEngine::apply_midi(const MidiEvent& event,
     const uint8_t channel = static_cast<uint8_t>(status & 0x0Fu);
     const uint8_t data1 = event.data[1];
     const uint8_t data2 = event.size >= 3 ? event.data[2] : 0;
+    Slot& organ = slots_[1];
+    Slot& synth = slots_[2];
 
     switch (type) {
     case 0x90u: // note on
         if (data2 == 0) {
             note_off(channel, data1, skip_piano);
+            organ_slot_.note_off(channel, data1);
+            synth_slot_.note_off(channel, data1);
         } else {
             note_on(channel, data1, data2, skip_piano);
+            organ_slot_.note_on(channel, data1, data2, organ.key_low,
+                                organ.key_high, organ.transpose);
+            synth_slot_.note_on(channel, data1, data2, synth.key_low,
+                                synth.key_high, synth.transpose);
         }
         break;
     case 0x80u: // note off
         note_off(channel, data1, skip_piano);
+        organ_slot_.note_off(channel, data1);
+        synth_slot_.note_off(channel, data1);
         break;
     case 0xB0u: // controller
         if (data1 == 120 || data1 == 123) {
             all_notes_off(skip_piano);
+            organ_slot_.all_notes_off();
+            synth_slot_.all_notes_off();
         }
         break;
     default:
@@ -475,6 +661,9 @@ void StageEngine::reset_dsp_state() noexcept {
     std::fill_n(piano_right_.get(), max_block_size_, 0.0f);
     delay_index_ = 0;
     midi_staging_count_ = 0;
+    organ_slot_.reset();
+    synth_slot_.reset();
+    organ_bypassed_ = !slots_[1].enabled;
     piano_slot_.reset();
 }
 
@@ -488,19 +677,14 @@ void StageEngine::render_sample(float& left, float& right, float piano_left,
     float stereo_left = 0.0f;
     float stereo_right = 0.0f;
 
-    for (std::size_t slot_index = 0; slot_index < kSlotCount; ++slot_index) {
-        Slot& slot = slots_[slot_index];
-        const float slot_gain = slot.gain.next();
-
-        if (slot_index == 0 && piano_sfz_active_) {
-            stereo_left += piano_left * slot_gain;
-            stereo_right += piano_right * slot_gain;
-            continue;
-        }
-
+    Slot& piano_slot = slots_[0];
+    const float piano_gain = piano_slot.gain.next();
+    if (piano_sfz_active_) {
+        stereo_left += piano_left * piano_gain;
+        stereo_right += piano_right * piano_gain;
+    } else {
         float slot_sum = 0.0f;
-
-        for (auto& voice : slot.voices) {
+        for (auto& voice : piano_slot.voices) {
             if (!voice.active) {
                 continue;
             }
@@ -509,15 +693,11 @@ void StageEngine::render_sample(float& left, float& right, float piano_left,
             const float phase = voice.phase;
             float sample = 0.0f;
 
-            switch (slot.waveform) {
+            switch (piano_slot.waveform) {
+            case Waveform::Organ:
             case Waveform::Piano:
                 sample = std::sin(kTwoPi * phase) +
                          0.25f * std::sin(kTwoPi * 2.0f * phase);
-                break;
-            case Waveform::Organ:
-                sample = std::sin(kTwoPi * phase) +
-                         0.30f * std::sin(kTwoPi * 3.0f * phase) +
-                         0.15f * std::sin(kTwoPi * 5.0f * phase);
                 break;
             case Waveform::Synth:
                 sample = 2.0f * phase - 1.0f;
@@ -534,8 +714,39 @@ void StageEngine::render_sample(float& left, float& right, float piano_left,
                 voice.active = false;
             }
         }
+        mono += slot_sum * piano_gain;
+    }
 
-        mono += slot_sum * slot_gain;
+    Slot& organ = slots_[1];
+    const float organ_gain = organ.gain.next();
+    if (organ.enabled) {
+        float organ_left = 0.0f;
+        float organ_right = 0.0f;
+        organ_slot_.render_sample(organ_left, organ_right);
+        stereo_left += organ_left * organ_gain;
+        stereo_right += organ_right * organ_gain;
+    } else if (!organ_bypassed_) {
+        if (organ_gain > 1.0e-5f && organ.gain.is_smoothing()) {
+            float organ_left = 0.0f;
+            float organ_right = 0.0f;
+            organ_slot_.render_sample(organ_left, organ_right);
+            stereo_left += organ_left * organ_gain;
+            stereo_right += organ_right * organ_gain;
+        } else {
+            organ_slot_.reset();
+            organ_bypassed_ = true;
+        }
+    }
+
+    Slot& synth = slots_[2];
+    const float synth_gain = synth.gain.next();
+    if (synth.enabled ||
+        (synth.gain.is_smoothing() && synth_gain > 1.0e-5f)) {
+        float synth_left = 0.0f;
+        float synth_right = 0.0f;
+        synth_slot_.render_sample(synth_left, synth_right);
+        stereo_left += synth_left * synth_gain;
+        stereo_right += synth_right * synth_gain;
     }
 
     const float master = master_gain_.next();

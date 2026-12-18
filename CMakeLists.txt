@@ -25,6 +25,8 @@ option(OPENSTAGE_BUILD_TESTS "Build the openstage test suite" ON)
 option(OPENSTAGE_BUILD_LV2 "Build the OpenStage LV2 plugin bundle" ON)
 option(OPENSTAGE_FORCE_FETCH_SFIZZ
        "Build sfizz from source instead of using a system installation" OFF)
+option(OPENSTAGE_FORCE_FETCH_SETBFREE
+       "Fetch setBfree DSP sources instead of using the vendored copy" OFF)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_library(openstage_warnings INTERFACE)

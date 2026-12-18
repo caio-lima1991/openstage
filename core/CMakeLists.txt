@@ -99,9 +99,75 @@ if(NOT OPENSTAGE_SFIZZ_TARGET)
     endif()
 endif()
 
+# ---------------------------------------------------------------------------
+# setBfree organ DSP
+#
+# The vendored minimal DSP tree lives in third_party/setBfree.  When
+# OPENSTAGE_FORCE_FETCH_SETBFREE is enabled the exact upstream revision is
+# fetched instead.  Only the policy-free DSP C sources are compiled; the
+# standalone application, MIDI parser and GUI are not built.
+# ---------------------------------------------------------------------------
+set(OPENSTAGE_SETBFREE_DIR "")
+if(OPENSTAGE_FORCE_FETCH_SETBFREE)
+    include(FetchContent)
+    FetchContent_Declare(setbfree
+        GIT_REPOSITORY https://github.com/pantherb/setBfree.git
+        GIT_TAG 2f41983b5b535bda9b1b1db38a06da29d50ff557
+        GIT_SHALLOW FALSE
+        # Only the DSP sources are needed; point MakeAvailable at a
+        # non-existent subdirectory so upstream's JACK/GUI CMake project is
+        # never added to this build.
+        SOURCE_SUBDIR openstage-dsp-only
+    )
+    FetchContent_MakeAvailable(setbfree)
+    set(OPENSTAGE_SETBFREE_DIR "${setbfree_SOURCE_DIR}")
+    message(STATUS "openstage: using setBfree from FetchContent")
+else()
+    set(OPENSTAGE_SETBFREE_DIR
+        "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/setBfree")
+    if(NOT EXISTS "${OPENSTAGE_SETBFREE_DIR}/src/tonegen.c")
+        message(FATAL_ERROR
+            "vendored setBfree DSP sources are missing at "
+            "${OPENSTAGE_SETBFREE_DIR}")
+    endif()
+    message(STATUS "openstage: using vendored setBfree DSP sources")
+endif()
+
+add_library(openstage_setbfree STATIC
+    src/setbfree_shim.c
+    "${OPENSTAGE_SETBFREE_DIR}/src/tonegen.c"
+    "${OPENSTAGE_SETBFREE_DIR}/src/vibrato.c"
+    "${OPENSTAGE_SETBFREE_DIR}/b_whirl/whirl.c"
+    "${OPENSTAGE_SETBFREE_DIR}/b_whirl/eqcomp.c"
+    "${OPENSTAGE_SETBFREE_DIR}/b_reverb/reverb.c"
+    "${OPENSTAGE_SETBFREE_DIR}/b_overdrive/overdrive.c"
+)
+set_target_properties(openstage_setbfree PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_VISIBILITY_PRESET hidden
+)
+target_include_directories(openstage_setbfree PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${OPENSTAGE_SETBFREE_DIR}/src"
+    "${OPENSTAGE_SETBFREE_DIR}/b_whirl"
+    "${OPENSTAGE_SETBFREE_DIR}/b_reverb"
+    "${OPENSTAGE_SETBFREE_DIR}/b_overdrive"
+)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(openstage_setbfree PRIVATE
+        $<$<COMPILE_LANGUAGE:C>:-w>)
+    set_source_files_properties(
+        "${OPENSTAGE_SETBFREE_DIR}/src/tonegen.c"
+        PROPERTIES COMPILE_OPTIONS
+        "-Drand=openstage_setbfree_rand;-include;${CMAKE_CURRENT_SOURCE_DIR}/src/setbfree_shim.h"
+    )
+endif()
+
 add_library(openstage_core SHARED
     src/engine.cpp
+    src/slot_organ.cpp
     src/slot_piano.cpp
+    src/slot_synth.cpp
 )
 add_library(openstage::core ALIAS openstage_core)
 
@@ -111,8 +177,15 @@ target_include_directories(openstage_core
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
+target_include_directories(openstage_core PRIVATE
+    "${OPENSTAGE_SETBFREE_DIR}/src"
+    "${OPENSTAGE_SETBFREE_DIR}/b_whirl"
+    "${OPENSTAGE_SETBFREE_DIR}/b_reverb"
+    "${OPENSTAGE_SETBFREE_DIR}/b_overdrive"
+)
 target_link_libraries(openstage_core PRIVATE
     openstage_warnings
+    openstage_setbfree
     ${OPENSTAGE_SFIZZ_TARGET}
 )
 if(OPENSTAGE_ENABLE_SANITIZERS)
@@ -135,7 +208,9 @@ endif()
 # EXCLUDE_FROM_ALL keeps it out of the default build unless a plugin uses it.
 add_library(openstage_core_static STATIC EXCLUDE_FROM_ALL
     src/engine.cpp
+    src/slot_organ.cpp
     src/slot_piano.cpp
+    src/slot_synth.cpp
 )
 add_library(openstage::core_static ALIAS openstage_core_static)
 
@@ -144,8 +219,15 @@ target_include_directories(openstage_core_static
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
+target_include_directories(openstage_core_static PRIVATE
+    "${OPENSTAGE_SETBFREE_DIR}/src"
+    "${OPENSTAGE_SETBFREE_DIR}/b_whirl"
+    "${OPENSTAGE_SETBFREE_DIR}/b_reverb"
+    "${OPENSTAGE_SETBFREE_DIR}/b_overdrive"
+)
 target_link_libraries(openstage_core_static PRIVATE
     openstage_warnings
+    openstage_setbfree
     ${OPENSTAGE_SFIZZ_TARGET}
 )
 if(OPENSTAGE_ENABLE_SANITIZERS)
@@ -211,6 +293,24 @@ if(OPENSTAGE_BUILD_TESTS)
             openstage_sanitizers)
     endif()
     add_test(NAME openstage.slot_piano COMMAND openstage_test_slot_piano)
+
+    add_executable(openstage_test_slots_organ_synth
+        tests/test_slots_organ_synth.cpp
+    )
+    target_link_libraries(openstage_test_slots_organ_synth PRIVATE
+        openstage::core
+        openstage_warnings
+        Threads::Threads
+    )
+    target_include_directories(openstage_test_slots_organ_synth PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    if(OPENSTAGE_ENABLE_SANITIZERS)
+        target_link_libraries(openstage_test_slots_organ_synth PRIVATE
+            openstage_sanitizers)
+    endif()
+    add_test(NAME openstage.slots_organ_synth
+             COMMAND openstage_test_slots_organ_synth)
 
     add_executable(openstage_test_header_c11
         tests/test_header_c11.c
