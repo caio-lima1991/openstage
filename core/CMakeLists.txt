@@ -165,6 +165,7 @@ endif()
 
 add_library(openstage_core SHARED
     src/engine.cpp
+    src/fx_rack.cpp
     src/slot_organ.cpp
     src/slot_piano.cpp
     src/slot_synth.cpp
@@ -208,6 +209,7 @@ endif()
 # EXCLUDE_FROM_ALL keeps it out of the default build unless a plugin uses it.
 add_library(openstage_core_static STATIC EXCLUDE_FROM_ALL
     src/engine.cpp
+    src/fx_rack.cpp
     src/slot_organ.cpp
     src/slot_piano.cpp
     src/slot_synth.cpp
@@ -311,6 +313,23 @@ if(OPENSTAGE_BUILD_TESTS)
     endif()
     add_test(NAME openstage.slots_organ_synth
              COMMAND openstage_test_slots_organ_synth)
+
+    add_executable(openstage_test_fx_rack
+        tests/test_fx_rack.cpp
+    )
+    target_link_libraries(openstage_test_fx_rack PRIVATE
+        openstage::core_static
+        openstage_warnings
+        Threads::Threads
+    )
+    target_include_directories(openstage_test_fx_rack PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    if(OPENSTAGE_ENABLE_SANITIZERS)
+        target_link_libraries(openstage_test_fx_rack PRIVATE
+            openstage_sanitizers)
+    endif()
+    add_test(NAME openstage.fx_rack COMMAND openstage_test_fx_rack)
 
     add_executable(openstage_test_header_c11
         tests/test_header_c11.c

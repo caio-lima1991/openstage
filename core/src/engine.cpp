@@ -2,6 +2,7 @@
 
 #include "openstage/stage_dsp.h"
 
+#include "fx_rack.hpp"
 #include "param_smoother.hpp"
 #include "slot_organ.hpp"
 #include "slot_piano.hpp"
@@ -53,6 +54,39 @@ constexpr uint32_t kFxReverbMixId =
     static_cast<uint32_t>(STAGE_PARAM_FX_REVERB_MIX);
 constexpr uint32_t kFxChorusMixId =
     static_cast<uint32_t>(STAGE_PARAM_FX_CHORUS_MIX);
+constexpr uint32_t kFxEqEnableId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_EQ_ENABLE);
+constexpr uint32_t kFxEqLowDbId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_EQ_LOW_DB);
+constexpr uint32_t kFxEqMidDbId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_EQ_MID_DB);
+constexpr uint32_t kFxEqHighDbId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_EQ_HIGH_DB);
+constexpr uint32_t kFxDriveEnableId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_DRIVE_ENABLE);
+constexpr uint32_t kFxDriveMixId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_DRIVE_MIX);
+constexpr uint32_t kFxModEnableId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_MOD_ENABLE);
+constexpr uint32_t kFxModTypeId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_MOD_TYPE);
+constexpr uint32_t kFxModRateId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_MOD_RATE_HZ);
+constexpr uint32_t kFxModDepthId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_MOD_DEPTH);
+constexpr uint32_t kFxDelayEnableId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_DELAY_ENABLE);
+constexpr uint32_t kFxDelayTimeId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_DELAY_TIME_MS);
+constexpr uint32_t kFxDelayFeedbackId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_DELAY_FEEDBACK);
+constexpr uint32_t kFxReverbEnableId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_REVERB_ENABLE);
+constexpr uint32_t kFxReverbRoomId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_REVERB_ROOM_SIZE);
+constexpr uint32_t kFxReverbDecayId =
+    static_cast<uint32_t>(STAGE_PARAM_FX_REVERB_DECAY);
+constexpr uint32_t kFxEnableId = static_cast<uint32_t>(STAGE_PARAM_FX_ENABLE);
 
 constexpr uint32_t kOrganEnableId =
     static_cast<uint32_t>(STAGE_PARAM_ORGAN_ENABLE);
@@ -143,8 +177,7 @@ bool is_known_param(uint32_t id) noexcept {
     if (id >= kSynthEnableId && id <= kSynthReleaseMsId) {
         return true;
     }
-    return id == kFxDriveId || id == kFxDelayMixId || id == kFxReverbMixId ||
-           id == kFxChorusMixId;
+    return id >= kFxDriveId && id <= kFxEnableId;
 }
 
 struct Voice {
@@ -197,14 +230,11 @@ struct StageEngine {
 
     openstage::OrganSlot organ_slot_;
     openstage::SynthSlot synth_slot_;
+    openstage::FxRack fx_rack_;
     bool organ_bypassed_{false};
 
     std::array<Slot, kSlotCount> slots_{};
     openstage::ParamSmoother master_gain_{};
-    openstage::ParamSmoother drive_{};
-    openstage::ParamSmoother delay_mix_{};
-    openstage::ParamSmoother reverb_mix_{};
-    openstage::ParamSmoother chorus_mix_{};
     float master_gain_value_{1.0f};
     bool master_muted_{false};
     float attack_coefficient_{1.0f};
@@ -215,18 +245,11 @@ struct StageEngine {
     std::array<MidiEvent, kMidiQueueCapacity> midi_staging_{};
     std::size_t midi_staging_count_{0};
 
-    std::unique_ptr<float[]> delay_left_{};
-    std::unique_ptr<float[]> delay_right_{};
-    std::size_t delay_size_{0};
-    std::size_t delay_mask_{0};
-    std::size_t delay_index_{0};
-    std::size_t chorus_tap_{0};
-    std::size_t reverb_tap_{0};
-    std::size_t delay_tap_{0};
-
     openstage::PianoSlot piano_slot_{};
     std::unique_ptr<float[]> piano_left_{};
     std::unique_ptr<float[]> piano_right_{};
+    std::unique_ptr<float[]> mix_left_{};
+    std::unique_ptr<float[]> mix_right_{};
     bool piano_sfz_active_{false};
 
     std::atomic<bool> reset_requested_{false};
@@ -236,7 +259,8 @@ StageEngine::StageEngine(double sample_rate, uint32_t max_block_size)
     : sample_rate_(sample_rate),
       max_block_size_(max_block_size),
       organ_slot_(sample_rate),
-      synth_slot_(sample_rate) {
+      synth_slot_(sample_rate),
+      fx_rack_(sample_rate, max_block_size) {
     attack_coefficient_ =
         openstage::ParamSmoother::coefficient_for(sample_rate_, kEnvelopeAttackMs);
     release_coefficient_ = openstage::ParamSmoother::coefficient_for(
@@ -244,14 +268,6 @@ StageEngine::StageEngine(double sample_rate, uint32_t max_block_size)
 
     master_gain_.configure(sample_rate_, kParamSmoothingMs);
     master_gain_.reset(master_gain_value_);
-    drive_.configure(sample_rate_, kParamSmoothingMs);
-    drive_.reset(0.0f);
-    delay_mix_.configure(sample_rate_, kParamSmoothingMs);
-    delay_mix_.reset(0.0f);
-    reverb_mix_.configure(sample_rate_, kParamSmoothingMs);
-    reverb_mix_.reset(0.0f);
-    chorus_mix_.configure(sample_rate_, kParamSmoothingMs);
-    chorus_mix_.reset(0.0f);
 
     slots_[0].waveform = Waveform::Piano;
     slots_[1].waveform = Waveform::Organ;
@@ -261,40 +277,14 @@ StageEngine::StageEngine(double sample_rate, uint32_t max_block_size)
         slot.gain.reset(slot.enabled ? slot.volume : 0.0f);
     }
 
-    double desired_delay_samples = sample_rate_ * 0.5;
-    if (desired_delay_samples < 2.0) {
-        desired_delay_samples = 2.0;
-    }
-    std::size_t size = 1;
-    while (static_cast<double>(size) < desired_delay_samples) {
-        size <<= 1;
-    }
-    delay_size_ = size;
-    delay_mask_ = size - 1;
-    delay_left_ = std::make_unique<float[]>(size);
-    delay_right_ = std::make_unique<float[]>(size);
-    std::fill_n(delay_left_.get(), size, 0.0f);
-    std::fill_n(delay_right_.get(), size, 0.0f);
-
     piano_left_ = std::make_unique<float[]>(max_block_size_);
     piano_right_ = std::make_unique<float[]>(max_block_size_);
+    mix_left_ = std::make_unique<float[]>(max_block_size_);
+    mix_right_ = std::make_unique<float[]>(max_block_size_);
     std::fill_n(piano_left_.get(), max_block_size_, 0.0f);
     std::fill_n(piano_right_.get(), max_block_size_, 0.0f);
-
-    const auto make_tap = [this](double seconds) noexcept {
-        double samples = sample_rate_ * seconds;
-        if (samples < 1.0) {
-            samples = 1.0;
-        }
-        std::size_t tap = static_cast<std::size_t>(samples);
-        if (tap >= delay_size_) {
-            tap = delay_size_ - 1;
-        }
-        return tap;
-    };
-    chorus_tap_ = make_tap(0.011);
-    reverb_tap_ = make_tap(0.043);
-    delay_tap_ = make_tap(0.230);
+    std::fill_n(mix_left_.get(), max_block_size_, 0.0f);
+    std::fill_n(mix_right_.get(), max_block_size_, 0.0f);
 }
 
 void StageEngine::update_master_gain() noexcept {
@@ -373,20 +363,88 @@ void StageEngine::apply_param(uint32_t param_id, float value) noexcept {
                        kMaxTranspose);
         return;
     }
+    if (param_id == kFxEnableId) {
+        fx_rack_.set_enabled(value >= 0.5f);
+        return;
+    }
+    if (param_id == kFxEqEnableId) {
+        fx_rack_.set_eq_enabled(value >= 0.5f);
+        return;
+    }
+    if (param_id == kFxEqLowDbId) {
+        fx_rack_.set_eq_low_db(value);
+        return;
+    }
+    if (param_id == kFxEqMidDbId) {
+        fx_rack_.set_eq_mid_db(value);
+        return;
+    }
+    if (param_id == kFxEqHighDbId) {
+        fx_rack_.set_eq_high_db(value);
+        return;
+    }
+    if (param_id == kFxDriveEnableId) {
+        fx_rack_.set_drive_enabled(value >= 0.5f);
+        return;
+    }
     if (param_id == kFxDriveId) {
-        drive_.set_target(clampf(value, 0.0f, 1.0f));
+        fx_rack_.set_drive(value);
         return;
     }
-    if (param_id == kFxDelayMixId) {
-        delay_mix_.set_target(clampf(value, 0.0f, 1.0f));
+    if (param_id == kFxDriveMixId) {
+        fx_rack_.set_drive_mix(value);
         return;
     }
-    if (param_id == kFxReverbMixId) {
-        reverb_mix_.set_target(clampf(value, 0.0f, 1.0f));
+    if (param_id == kFxModEnableId) {
+        fx_rack_.set_mod_enabled(value >= 0.5f);
+        return;
+    }
+    if (param_id == kFxModTypeId) {
+        fx_rack_.set_mod_type(static_cast<int>(std::lround(value)));
+        return;
+    }
+    if (param_id == kFxModRateId) {
+        fx_rack_.set_mod_rate_hz(value);
+        return;
+    }
+    if (param_id == kFxModDepthId) {
+        fx_rack_.set_mod_depth(value);
         return;
     }
     if (param_id == kFxChorusMixId) {
-        chorus_mix_.set_target(clampf(value, 0.0f, 1.0f));
+        fx_rack_.set_mod_mix(value);
+        return;
+    }
+    if (param_id == kFxDelayEnableId) {
+        fx_rack_.set_delay_enabled(value >= 0.5f);
+        return;
+    }
+    if (param_id == kFxDelayMixId) {
+        fx_rack_.set_delay_mix(value);
+        return;
+    }
+    if (param_id == kFxDelayTimeId) {
+        fx_rack_.set_delay_time_ms(value);
+        return;
+    }
+    if (param_id == kFxDelayFeedbackId) {
+        fx_rack_.set_delay_feedback(value);
+        return;
+    }
+    if (param_id == kFxReverbEnableId) {
+        fx_rack_.set_reverb_enabled(value >= 0.5f);
+        return;
+    }
+    if (param_id == kFxReverbMixId) {
+        fx_rack_.set_reverb_mix(value);
+        return;
+    }
+    if (param_id == kFxReverbRoomId) {
+        fx_rack_.set_reverb_room_size(value);
+        return;
+    }
+    if (param_id == kFxReverbDecayId) {
+        fx_rack_.set_reverb_decay(value);
         return;
     }
 
@@ -650,16 +708,12 @@ void StageEngine::reset_dsp_state() noexcept {
     }
 
     master_gain_.reset(master_muted_ ? 0.0f : master_gain_value_);
-    drive_.reset(drive_.target());
-    delay_mix_.reset(delay_mix_.target());
-    reverb_mix_.reset(reverb_mix_.target());
-    chorus_mix_.reset(chorus_mix_.target());
+    fx_rack_.reset();
 
-    std::fill_n(delay_left_.get(), delay_size_, 0.0f);
-    std::fill_n(delay_right_.get(), delay_size_, 0.0f);
     std::fill_n(piano_left_.get(), max_block_size_, 0.0f);
     std::fill_n(piano_right_.get(), max_block_size_, 0.0f);
-    delay_index_ = 0;
+    std::fill_n(mix_left_.get(), max_block_size_, 0.0f);
+    std::fill_n(mix_right_.get(), max_block_size_, 0.0f);
     midi_staging_count_ = 0;
     organ_slot_.reset();
     synth_slot_.reset();
@@ -749,53 +803,8 @@ void StageEngine::render_sample(float& left, float& right, float piano_left,
         stereo_right += synth_right * synth_gain;
     }
 
-    const float master = master_gain_.next();
-    mono *= master;
-    stereo_left *= master;
-    stereo_right *= master;
-
-    float input_left = mono + stereo_left;
-    float input_right = mono + stereo_right;
-
-    const float drive = drive_.next();
-    if (drive > 0.0f) {
-        const float pre_gain = 1.0f + drive * 7.0f;
-        const float post_gain = 1.0f / (1.0f + drive * 3.0f);
-        input_left = soft_clip(input_left * pre_gain) * post_gain;
-        input_right = soft_clip(input_right * pre_gain) * post_gain;
-    }
-
-    const float chorus_mix = chorus_mix_.next();
-    const float reverb_mix = reverb_mix_.next();
-    const float delay_mix = delay_mix_.next();
-
-    const std::size_t mask = delay_mask_;
-    const std::size_t chorus_index =
-        (delay_index_ + delay_size_ - chorus_tap_) & mask;
-    const std::size_t reverb_index =
-        (delay_index_ + delay_size_ - reverb_tap_) & mask;
-    const std::size_t delay_tap_index =
-        (delay_index_ + delay_size_ - delay_tap_) & mask;
-
-    const float chorus_l = delay_left_[chorus_index];
-    const float chorus_r = delay_right_[chorus_index];
-    const float reverb_l = delay_left_[reverb_index];
-    const float reverb_r = delay_right_[reverb_index];
-    const float delay_l = delay_left_[delay_tap_index];
-    const float delay_r = delay_right_[delay_tap_index];
-
-    const float wet_l =
-        chorus_mix * chorus_l + reverb_mix * reverb_l + delay_mix * delay_l;
-    const float wet_r =
-        chorus_mix * chorus_r + reverb_mix * reverb_r + delay_mix * delay_r;
-
-    const float feedback = 0.25f * (delay_mix + reverb_mix);
-    delay_left_[delay_index_] = input_left + feedback * delay_l;
-    delay_right_[delay_index_] = input_right + feedback * delay_r;
-    delay_index_ = (delay_index_ + 1) & mask;
-
-    left = soft_clip(input_left + wet_l);
-    right = soft_clip(input_right + wet_r);
+    left = mono + stereo_left;
+    right = mono + stereo_right;
 }
 
 extern "C" STAGE_API StageEngine* stage_create(double sample_rate,
@@ -940,8 +949,18 @@ extern "C" STAGE_API void stage_process(StageEngine* engine, float* out_left,
         float left = 0.0f;
         float right = 0.0f;
         engine->render_sample(left, right, piano_left, piano_right);
-        out_left[frame] = left;
-        out_right[frame] = right;
+        engine->mix_left_[frame] = left;
+        engine->mix_right_[frame] = right;
+    }
+
+    // FX rack sits after the slot sum and before the smoothed master gain.
+    engine->fx_rack_.process(engine->mix_left_.get(),
+                             engine->mix_right_.get(), frames);
+
+    for (uint32_t frame = 0; frame < frames; ++frame) {
+        const float master = engine->master_gain_.next();
+        out_left[frame] = soft_clip(engine->mix_left_[frame] * master);
+        out_right[frame] = soft_clip(engine->mix_right_[frame] * master);
     }
 
     for (uint32_t frame = frames; frame < num_frames; ++frame) {

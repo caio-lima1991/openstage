@@ -46,7 +46,7 @@ constexpr uint32_t kPortNotifyOut = 1;
 constexpr uint32_t kPortOutLeft = 2;
 constexpr uint32_t kPortOutRight = 3;
 constexpr uint32_t kPortMasterGain = 4;
-constexpr uint32_t kPortCount = 36;
+constexpr uint32_t kPortCount = 56;
 
 constexpr std::size_t kControlCount =
     static_cast<std::size_t>(kPortCount - kPortMasterGain);
@@ -89,6 +89,26 @@ constexpr StageParamId kControlParams[kControlCount] = {
     STAGE_PARAM_SYNTH_RESONANCE,
     STAGE_PARAM_SYNTH_ATTACK_MS,
     STAGE_PARAM_SYNTH_RELEASE_MS,
+    STAGE_PARAM_FX_EQ_ENABLE,
+    STAGE_PARAM_FX_EQ_LOW_DB,
+    STAGE_PARAM_FX_EQ_MID_DB,
+    STAGE_PARAM_FX_EQ_HIGH_DB,
+    STAGE_PARAM_FX_DRIVE_ENABLE,
+    STAGE_PARAM_FX_DRIVE,
+    STAGE_PARAM_FX_DRIVE_MIX,
+    STAGE_PARAM_FX_MOD_ENABLE,
+    STAGE_PARAM_FX_MOD_TYPE,
+    STAGE_PARAM_FX_MOD_RATE_HZ,
+    STAGE_PARAM_FX_MOD_DEPTH,
+    STAGE_PARAM_FX_CHORUS_MIX,
+    STAGE_PARAM_FX_DELAY_ENABLE,
+    STAGE_PARAM_FX_DELAY_MIX,
+    STAGE_PARAM_FX_DELAY_TIME_MS,
+    STAGE_PARAM_FX_DELAY_FEEDBACK,
+    STAGE_PARAM_FX_REVERB_ENABLE,
+    STAGE_PARAM_FX_REVERB_MIX,
+    STAGE_PARAM_FX_REVERB_ROOM_SIZE,
+    STAGE_PARAM_FX_REVERB_DECAY,
 };
 
 // All URIs are mapped once, during instantiate().  The audio thread only

@@ -377,6 +377,192 @@
         lv2:minimum 0.0 ;
         lv2:maximum 5000.0 ;
         units:unit units:ms
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 36 ;
+        lv2:symbol "fx_eq_enable" ;
+        lv2:name "FX EQ Enable" ;
+        lv2:default 1.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        lv2:portProperty lv2:toggled ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 37 ;
+        lv2:symbol "fx_eq_low_db" ;
+        lv2:name "FX EQ Low (dB)" ;
+        lv2:default 0.0 ;
+        lv2:minimum -18.0 ;
+        lv2:maximum 18.0 ;
+        units:unit units:db
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 38 ;
+        lv2:symbol "fx_eq_mid_db" ;
+        lv2:name "FX EQ Mid (dB)" ;
+        lv2:default 0.0 ;
+        lv2:minimum -18.0 ;
+        lv2:maximum 18.0 ;
+        units:unit units:db
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 39 ;
+        lv2:symbol "fx_eq_high_db" ;
+        lv2:name "FX EQ High (dB)" ;
+        lv2:default 0.0 ;
+        lv2:minimum -18.0 ;
+        lv2:maximum 18.0 ;
+        units:unit units:db
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 40 ;
+        lv2:symbol "fx_drive_enable" ;
+        lv2:name "FX Drive Enable" ;
+        lv2:default 1.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        lv2:portProperty lv2:toggled ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 41 ;
+        lv2:symbol "fx_drive" ;
+        lv2:name "FX Drive" ;
+        lv2:default 0.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 42 ;
+        lv2:symbol "fx_drive_mix" ;
+        lv2:name "FX Drive Mix" ;
+        lv2:default 1.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 43 ;
+        lv2:symbol "fx_mod_enable" ;
+        lv2:name "FX Modulation Enable" ;
+        lv2:default 1.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        lv2:portProperty lv2:toggled ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 44 ;
+        lv2:symbol "fx_mod_type" ;
+        lv2:name "FX Modulation Type" ;
+        lv2:default 0.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 2.0 ;
+        lv2:portProperty lv2:integer ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 45 ;
+        lv2:symbol "fx_mod_rate_hz" ;
+        lv2:name "FX Modulation Rate (Hz)" ;
+        lv2:default 0.6 ;
+        lv2:minimum 0.05 ;
+        lv2:maximum 10.0 ;
+        units:unit units:hz
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 46 ;
+        lv2:symbol "fx_mod_depth" ;
+        lv2:name "FX Modulation Depth" ;
+        lv2:default 0.5 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 47 ;
+        lv2:symbol "fx_mod_mix" ;
+        lv2:name "FX Modulation Mix" ;
+        lv2:default 0.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 48 ;
+        lv2:symbol "fx_delay_enable" ;
+        lv2:name "FX Delay Enable" ;
+        lv2:default 1.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        lv2:portProperty lv2:toggled ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 49 ;
+        lv2:symbol "fx_delay_mix" ;
+        lv2:name "FX Delay Mix" ;
+        lv2:default 0.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 50 ;
+        lv2:symbol "fx_delay_time_ms" ;
+        lv2:name "FX Delay Time (ms)" ;
+        lv2:default 350.0 ;
+        lv2:minimum 1.0 ;
+        lv2:maximum 2000.0 ;
+        units:unit units:ms
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 51 ;
+        lv2:symbol "fx_delay_feedback" ;
+        lv2:name "FX Delay Feedback" ;
+        lv2:default 0.35 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 0.95 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 52 ;
+        lv2:symbol "fx_reverb_enable" ;
+        lv2:name "FX Reverb Enable" ;
+        lv2:default 1.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        lv2:portProperty lv2:toggled ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 53 ;
+        lv2:symbol "fx_reverb_mix" ;
+        lv2:name "FX Reverb Mix" ;
+        lv2:default 0.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 54 ;
+        lv2:symbol "fx_reverb_room_size" ;
+        lv2:name "FX Reverb Room Size" ;
+        lv2:default 0.5 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        units:unit units:coef
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ;
+        lv2:index 55 ;
+        lv2:symbol "fx_reverb_decay" ;
+        lv2:name "FX Reverb Decay" ;
+        lv2:default 0.5 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0 ;
+        units:unit units:coef
     ] .
 
 <https://openstage.audio/>

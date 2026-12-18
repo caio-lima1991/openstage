@@ -68,6 +68,14 @@ typedef enum StageSlotId {
  *   synth cutoff        20 .. 20000 Hz
  *   synth resonance     0.0 .. 1.0 (normalized)
  *   synth attack/release 0 .. 5000 ms
+ *   FX enable/bypass     >= 0.5 means enabled
+ *   FX EQ gains          -18 .. +18 dB (default 0)
+ *   FX drive/mix/depth   0.0 .. 1.0
+ *   FX mod type          StageFxModType
+ *   FX mod rate          0.05 .. 10 Hz
+ *   FX delay time        1 .. 2000 ms
+ *   FX delay feedback    0.0 .. 0.95
+ *   FX reverb room/decay 0.0 .. 1.0
  */
 typedef enum StageParamId {
     STAGE_PARAM_MASTER_GAIN = 0,
@@ -102,6 +110,35 @@ typedef enum StageParamId {
     STAGE_PARAM_FX_DELAY_MIX = 201,
     STAGE_PARAM_FX_REVERB_MIX = 202,
     STAGE_PARAM_FX_CHORUS_MIX = 203,
+    STAGE_PARAM_FX_MOD_MIX = STAGE_PARAM_FX_CHORUS_MIX,
+
+    STAGE_PARAM_FX_EQ_ENABLE = 204,
+    STAGE_PARAM_FX_EQ_LOW_DB = 205,
+    STAGE_PARAM_FX_EQ_MID_DB = 206,
+    STAGE_PARAM_FX_EQ_HIGH_DB = 207,
+
+    STAGE_PARAM_FX_DRIVE_ENABLE = 208,
+    STAGE_PARAM_FX_DRIVE_MIX = 209,
+
+    STAGE_PARAM_FX_MOD_ENABLE = 210,
+    STAGE_PARAM_FX_CHORUS_ENABLE = STAGE_PARAM_FX_MOD_ENABLE,
+    STAGE_PARAM_FX_MOD_TYPE = 211,
+    STAGE_PARAM_FX_MOD_RATE_HZ = 212,
+    STAGE_PARAM_FX_MOD_RATE = STAGE_PARAM_FX_MOD_RATE_HZ,
+    STAGE_PARAM_FX_MOD_DEPTH = 213,
+
+    STAGE_PARAM_FX_DELAY_ENABLE = 214,
+    STAGE_PARAM_FX_DELAY_TIME_MS = 215,
+    STAGE_PARAM_FX_DELAY_TIME = STAGE_PARAM_FX_DELAY_TIME_MS,
+    STAGE_PARAM_FX_DELAY_FEEDBACK = 216,
+
+    STAGE_PARAM_FX_REVERB_ENABLE = 217,
+    STAGE_PARAM_FX_REVERB_ROOM_SIZE = 218,
+    STAGE_PARAM_FX_REVERB_ROOM = STAGE_PARAM_FX_REVERB_ROOM_SIZE,
+    STAGE_PARAM_FX_REVERB_DECAY = 219,
+
+    /* Global FX rack bypass (>= 0.5 means enabled, default enabled). */
+    STAGE_PARAM_FX_ENABLE = 220,
 
     /* Organ slot (setBfree tonewheel organ). */
     STAGE_PARAM_ORGAN_ENABLE = 300,
@@ -153,6 +190,13 @@ typedef enum StageSynthWaveform {
     STAGE_SYNTH_WAVE_SQUARE = 2,
     STAGE_SYNTH_WAVE_TRIANGLE = 3
 } StageSynthWaveform;
+
+/* FX modulation type values (STAGE_PARAM_FX_MOD_TYPE). */
+typedef enum StageFxModType {
+    STAGE_FX_MOD_CHORUS = 0,
+    STAGE_FX_MOD_TREMOLO = 1,
+    STAGE_FX_MOD_PHASER = 2
+} StageFxModType;
 
 /* Status codes returned by int-returning entry points. */
 typedef enum StageStatus {
