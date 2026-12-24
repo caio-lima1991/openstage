@@ -19,11 +19,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      # Ubuntu's apt does not ship libsfizz; builds below pass
-      # -DOPENSTAGE_FORCE_FETCH_SFIZZ=ON to use the pinned FetchContent
-      # sources (sfizz 1.2.3) instead of probing for a system installation.
-      # lv2lint is also missing from Ubuntu's apt, so fall back to building
-      # the pinned upstream release when the package is unavailable.
       - name: Install build dependencies
         run: |
           set -euo pipefail
@@ -105,12 +100,12 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-            ndk;27.3.13750724
-            cmake;3.22.1
+          packages:
+            - platform-tools
+            - platforms;android-35
+            - build-tools;35.0.0
+            - ndk;27.3.13750724
+            - cmake;3.22.1
 
       - name: Install native build tools
         run: |

@@ -26,8 +26,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      # libsfizz is unavailable in Ubuntu's apt; builds pass
-      # -DOPENSTAGE_FORCE_FETCH_SFIZZ=ON to use pinned sfizz 1.2.3 sources.
       - name: Install native build dependencies
         run: |
           set -euo pipefail
@@ -54,9 +52,7 @@ jobs:
         run: test -s build-sonar/compile_commands.json
 
       - name: SonarQube Cloud scan
-        # Fork pull requests do not receive repository secrets; skip analysis
-        # there instead of failing the workflow on an empty token.
-        if: ${{ secrets.SONAR_TOKEN != '' }}
+        if: secrets.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
