@@ -27,12 +27,12 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages:
-            - platform-tools
-            - platforms;android-35
-            - build-tools;35.0.0
-            - ndk;27.3.13750724
-            - cmake;3.22.1
+          packages: >-
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+            ndk;27.3.13750724
+            cmake;3.22.1
 
       - name: Install native build dependencies
         run: |
