@@ -1,0 +1,62 @@
+name: SonarCloud
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: sonar-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sonarcloud:
+    name: SonarQube Cloud analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Enable Nix cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Build C/C++ and generate compile_commands.json
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            cmake -S . -B build-sonar -G Ninja \
+              -DCMAKE_C_COMPILER=clang \
+              -DCMAKE_CXX_COMPILER=clang++ \
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+              -DOPENSTAGE_ENABLE_SANITIZERS=OFF \
+              -DOPENSTAGE_BUILD_TESTS=ON \
+              -DOPENSTAGE_BUILD_LV2=ON \
+              -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+            cmake --build build-sonar
+          '
+
+      - name: Verify compilation database
+        run: test -s build-sonar/compile_commands.json
+
+      - name: SonarQube Cloud scan
+        # Fork pull requests do not receive repository secrets; skip analysis
+        # there instead of failing the workflow on an empty token.
+        if: ${{ secrets.SONAR_TOKEN != '' }}
+        uses: SonarSource/sonarqube-scan-action@v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY || 'openstage' }}
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION || github.repository_owner }}

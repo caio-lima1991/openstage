@@ -1,5 +1,9 @@
 # OpenStage
 
+[![CI](https://github.com/SEU_USUARIO/SEU_REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/SEU_USUARIO/SEU_REPO/actions/workflows/ci.yml)
+[![Release](https://github.com/SEU_USUARIO/SEU_REPO/actions/workflows/release.yml/badge.svg)](https://github.com/SEU_USUARIO/SEU_REPO/actions/workflows/release.yml)
+[![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=SEU_PROJECT_KEY&metric=alert_status)](https://sonarcloud.io/dashboard?id=SEU_PROJECT_KEY)
+
 OpenStage é um palco open source para teclado: motor DSP em C++20 com piano
 SFZ (libsfizz), órgão tonewheel (setBfree), sintetizador PolyBLEP e rack de
 efeitos, além de plugin LV2 e aplicativo Android com saída de baixa latência
@@ -13,6 +17,9 @@ via Oboe (AAudio/OpenSL ES) e MIDI USB/BLE/Virtual.
   mapeamento de parâmetros (incluindo MIDI Learn).
 - `android/` — aplicativo Android/Compose, ponte JNI, Oboe e AMidi.
 - `third_party/setBfree/` — subconjunto DSP embutido do setBfree.
+- `third_party/licenses/` — textos de licença de libsfizz e Oboe.
+- `scripts/` — verificação reprodutível (`scripts/verify-all.sh`).
+- `docs/` — checklist de QA de hardware e notas de release.
 
 ## Ambiente reproduzível
 
@@ -56,14 +63,59 @@ lv2lint -I build-clang/lv2/openstage.lv2 -E warn https://openstage.audio/plugins
 Dentro de `nix develop`:
 
 ```sh
+./gradlew :shared:linuxX64Test
 ./gradlew :shared:allTests
-./gradlew :android:assembleDebug
 ./gradlew :android:testDebugUnitTest
+./gradlew :android:assembleDebug
 ```
+
+### Verificação completa
+
+Para executar todas as etapas acima em sequência, com resumo por etapa:
+
+```sh
+scripts/verify-all.sh
+```
+
+O script usa caminhos relativos ao repositório e reexecuta automaticamente via
+`nix develop` quando o toolchain não está no ambiente atual. Também pode ser
+chamado explicitamente com `nix develop --command scripts/verify-all.sh`.
+
+A validação manual em dispositivo Android real (troca de buffer, hotplug de MIDI
+USB, hot-swap de SFZ, Panic CC123 e telemetria) está descrita em
+[`docs/hardware-qa.md`](docs/hardware-qa.md).
 
 Em `x86_64-linux`, o shell Nix já exporta `ANDROID_HOME`, `ANDROID_SDK_ROOT` e
 `ANDROID_NDK_HOME`. Em outras plataformas o alvo Android fica desabilitado até
 que um SDK válido seja configurado.
+
+## CI e SonarCloud
+
+Os workflows em `.github/workflows/` reutilizam o `flake.nix` em runners
+`ubuntu-latest` com `DeterminateSystems/nix-installer-action` e
+`DeterminateSystems/magic-nix-cache-action`:
+
+- `ci.yml` (push e pull request): `core-linux` compila e testa Clang
+  Release/ASan/UBSan (`ctest` + `lv2lint -E warn`) e GCC (`ctest`);
+  `kotlin-android` executa `:shared:allTests`, `:android:testDebugUnitTest` e
+  `:android:assembleDebug`, publicando o APK debug como artifact.
+- `release.yml` (tags `v*`): compila o bundle LV2 em Release sem sanitizers e o
+  APK debug, gera o tarball do código-fonte correspondente (`git archive`) e
+  publica os assets e avisos de licença na GitHub Release.
+- `sonar.yml` + `sonar-project.properties`: analisa C/C++ (`core/`, `lv2/`) e
+  Kotlin (`shared/`, `android/`) no SonarQube Cloud, usando o
+  `compile_commands.json` gerado pelo CMake (`-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`)
+  e excluindo `third_party/` e diretórios de build.
+
+Para habilitar o SonarCloud no repositório:
+
+1. Crie o projeto no SonarQube Cloud e copie a organização/project key.
+2. Em **Settings → Secrets and variables → Actions**, adicione o secret
+   `SONAR_TOKEN` (token de análise) e, opcionalmente, as variables
+   `SONAR_ORGANIZATION` e `SONAR_PROJECT_KEY` (padrões: owner do repositório e
+   `openstage`).
+3. Substitua `SEU_USUARIO/SEU_REPO` e `SEU_PROJECT_KEY` nos badges acima pelos
+   valores reais do repositório e do projeto.
 
 ## Android
 
@@ -80,11 +132,12 @@ O aplicativo oferece:
   `max_block_size` pré-alocado do motor;
 - recuperação segura após erro de stream com `stage_reset()` e limpeza da fila
   MIDI, evitando notas presas;
-- tela **Sobre e Licenças** com avisos GPL-3.0-or-later, setBfree GPLv2,
+- tela **Sobre e Licenças** com avisos GPL-3.0-or-later, setBfree GPL-2.0-or-later,
   libsfizz BSD-2-Clause, Oboe Apache-2.0 e instruções de acesso ao código-fonte.
 
 ## Licenciamento
 
-OpenStage é distribuído sob **GPL-3.0-or-later**; veja `LICENSE`. Avisos e
-origens das dependências de terceiros estão em `THIRD_PARTY_NOTICES.md` e
-`third_party/setBfree/COPYING`.
+OpenStage é distribuído sob **GPL-3.0-or-later**; veja `LICENSE`. Avisos,
+origens e textos de licença das dependências de terceiros estão em
+`THIRD_PARTY_NOTICES.md`, `third_party/setBfree/COPYING` e
+`third_party/licenses/`.

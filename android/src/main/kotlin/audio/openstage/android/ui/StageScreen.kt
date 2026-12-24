@@ -293,28 +293,32 @@ private fun AboutLicensesDialog(onDismiss: () -> Unit) {
                 )
                 Text(
                     "setBfree (modelagem de órgão tonewheel, código embutido em third_party/setBfree): " +
-                        "GPLv2 (GPL-2.0, GNU General Public License versão 2).",
+                        "GPL-2.0-or-later (texto GPLv2 em third_party/setBfree/COPYING).",
                     fontSize = 11.sp,
                 )
                 Text(
-                    "libsfizz (reprodução de instrumentos SFZ): BSD-2-Clause.",
+                    "libsfizz 1.2.3 (reprodução de instrumentos SFZ): BSD-2-Clause " +
+                        "(third_party/licenses/libsfizz-BSD-2-Clause.txt).",
                     fontSize = 11.sp,
                 )
                 Text(
-                    "Oboe (saída de áudio AAudio/OpenSL ES no Android): Apache-2.0.",
+                    "Oboe 1.11.2 (saída de áudio AAudio/OpenSL ES no Android): Apache-2.0 " +
+                        "(third_party/licenses/Oboe-Apache-2.0.txt).",
                     fontSize = 11.sp,
                 )
                 Text(
-                    "Acesso ao código-fonte: o código correspondente desta versão, incluindo " +
-                        "fontes, arquivos de build e este aviso de licenças, está disponível em " +
-                        "https://openstage.audio/ e no repositório público do projeto. " +
-                        "Para obter uma cópia do código-fonte correspondente ou esclarecer " +
-                        "dúvidas de licenciamento, contate maintainers@openstage.audio.",
+                    "Acesso ao código-fonte: o código correspondente desta versão (tag v0.1.0), " +
+                        "incluindo fontes, arquivos de build e os avisos de licenças, está " +
+                        "disponível em https://openstage.audio/ e no repositório público do " +
+                        "projeto, além do arquivo openstage-0.1.0-source.tar.gz anexado aos " +
+                        "artefatos da release. Para obter uma cópia do código-fonte " +
+                        "correspondente ou esclarecer dúvidas de licenciamento, contate " +
+                        "maintainers@openstage.audio.",
                     fontSize = 11.sp,
                 )
                 Text(
-                    "As licenças completas acompanham o repositório (LICENSE e " +
-                        "third_party/setBfree/COPYING).",
+                    "As licenças completas acompanham o repositório (LICENSE, " +
+                        "third_party/setBfree/COPYING e third_party/licenses/).",
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

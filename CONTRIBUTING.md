@@ -19,7 +19,13 @@ Use o shell reproduzível:
 nix develop
 ```
 
-Antes de abrir um pull request, execute:
+Antes de abrir um pull request, execute a verificação completa:
+
+```sh
+scripts/verify-all.sh
+```
+
+Ou, manualmente, dentro de `nix develop`:
 
 ```sh
 # C++ com Clang + ASan/UBSan
@@ -39,9 +45,10 @@ ctest --test-dir build-gcc --output-on-failure
 lv2lint -I build-clang/lv2/openstage.lv2 -E warn https://openstage.audio/plugins/openstage
 
 # Kotlin/Multiplatform e Android
+./gradlew :shared:linuxX64Test
 ./gradlew :shared:allTests
-./gradlew :android:assembleDebug
 ./gradlew :android:testDebugUnitTest
+./gradlew :android:assembleDebug
 ```
 
 ## Regras de tempo real

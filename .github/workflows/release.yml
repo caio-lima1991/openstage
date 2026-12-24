@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Enable Nix cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Build LV2 bundle (Release, no sanitizers)
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            cmake -S . -B build-release -G Ninja \
+              -DCMAKE_C_COMPILER=gcc \
+              -DCMAKE_CXX_COMPILER=g++ \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DOPENSTAGE_ENABLE_SANITIZERS=OFF \
+              -DOPENSTAGE_BUILD_TESTS=OFF
+            cmake --build build-release --target openstage_lv2_bundle
+          '
+
+      - name: Build Android debug APK
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            ./gradlew --console=plain :android:assembleDebug
+          '
+
+      - name: Package release assets and corresponding source
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+
+          rm -rf dist
+          mkdir -p dist/lv2-package
+          test -f build-release/lv2/openstage.lv2/openstage.so
+
+          cp -a build-release/lv2/openstage.lv2 dist/lv2-package/
+          cp LICENSE THIRD_PARTY_NOTICES.md dist/lv2-package/
+          mkdir -p dist/lv2-package/third_party/setBfree
+          cp third_party/setBfree/COPYING \
+            dist/lv2-package/third_party/setBfree/COPYING
+          cp -a third_party/licenses dist/lv2-package/third_party/licenses
+
+          tar -czf "dist/openstage-lv2-${tag}.tar.gz" -C dist/lv2-package .
+          cp android/build/outputs/apk/debug/android-debug.apk dist/android-debug.apk
+          git archive --format=tar.gz --prefix="openstage-${version}/" \
+            -o "dist/openstage-${version}-source.tar.gz" "$tag"
+
+          ls -lh dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+
+          notes_args=()
+          if [[ -f "docs/release-notes-${tag}.md" ]]; then
+            notes_args+=(--notes-file "docs/release-notes-${tag}.md")
+          else
+            notes_args+=(--generate-notes)
+          fi
+
+          gh release create "$tag" \
+            dist/android-debug.apk \
+            "dist/openstage-lv2-${tag}.tar.gz" \
+            "dist/openstage-${version}-source.tar.gz" \
+            LICENSE \
+            THIRD_PARTY_NOTICES.md \
+            --title "OpenStage ${tag}" \
+            --verify-tag \
+            "${notes_args[@]}"
