@@ -21,11 +21,13 @@ via Oboe (AAudio/OpenSL ES) e MIDI USB/BLE/Virtual.
 - `scripts/` — verificação reprodutível (`scripts/verify-all.sh`).
 - `docs/` — checklist de QA de hardware e notas de release.
 
-## Ambiente reproduzível
+## Ambiente reproduzível local (Nix)
 
-O ambiente de desenvolvimento é fornecido pelo `flake.nix` (compiladores GCC e
+O `flake.nix` é mantido para uso local/manual e fornece compiladores GCC e
 Clang, CMake, Ninja, LV2/lv2lint, JDK, Gradle e, em `x86_64-linux`, Android
-SDK/NDK):
+SDK/NDK. Os workflows do GitHub Actions não dependem de Nix/FlakeHub: eles
+rodam em `ubuntu-latest` com ferramentas instaladas via `apt-get` e ações
+nativas (veja [CI e SonarCloud](#ci-e-sonarcloud)).
 
 ```sh
 nix develop
@@ -60,7 +62,7 @@ lv2lint -I build-clang/lv2/openstage.lv2 -E warn https://openstage.audio/plugins
 
 ### Kotlin compartilhado e Android
 
-Dentro de `nix develop`:
+No ambiente local (por exemplo, dentro de `nix develop`):
 
 ```sh
 ./gradlew :shared:linuxX64Test
@@ -91,21 +93,35 @@ que um SDK válido seja configurado.
 
 ## CI e SonarCloud
 
-Os workflows em `.github/workflows/` reutilizam o `flake.nix` em runners
-`ubuntu-latest` com `DeterminateSystems/nix-installer-action` e
-`DeterminateSystems/magic-nix-cache-action`:
+Os workflows em `.github/workflows/` rodam em `ubuntu-latest` com toolchain
+nativa via `apt-get`, sem Nix/FlakeHub; o `flake.nix` permanece apenas para o
+fluxo local/manual. Como `libsfizz` não existe no apt do Ubuntu, os builds
+CMake passam `-DOPENSTAGE_FORCE_FETCH_SFIZZ=ON` e compilam a versão pinada
+(sfizz 1.2.3) via FetchContent. O `lv2lint` também não é empacotado no apt do
+Ubuntu; quando o pacote não está disponível, o CI compila o release pinado
+0.16.2 a partir do código-fonte.
 
-- `ci.yml` (push e pull request): `core-linux` compila e testa Clang
+- `ci.yml` (push e pull request): `core-linux` instala `clang`, `g++`, CMake,
+  Ninja, `pkg-config`, `lv2-dev`, `liblilv-dev`, `libsndfile1-dev` e `lv2lint`
+  via `apt-get` (ou build local do `lv2lint`), depois compila e testa Clang
   Release/ASan/UBSan (`ctest` + `lv2lint -E warn`) e GCC (`ctest`);
-  `kotlin-android` executa `:shared:allTests`, `:android:testDebugUnitTest` e
-  `:android:assembleDebug`, publicando o APK debug como artifact.
+  `kotlin-android` configura JDK 17 (`actions/setup-java`), Android
+  SDK/NDK/CMake (`android-actions/setup-android`) e Gradle com cache
+  (`gradle/actions/setup-gradle`), executando `:shared:allTests`,
+  `:android:testDebugUnitTest` e `:android:assembleDebug`, publicando o APK
+  debug como artifact.
 - `release.yml` (tags `v*`): compila o bundle LV2 em Release sem sanitizers e o
-  APK debug, gera o tarball do código-fonte correspondente (`git archive`) e
-  publica os assets e avisos de licença na GitHub Release.
+  APK debug em `ubuntu-latest` nativo, empacota `LICENSE`,
+  `THIRD_PARTY_NOTICES.md` e `third_party/licenses/`, gera o tarball do
+  código-fonte correspondente (`git archive` da tag) e publica os assets e
+  avisos de licença na GitHub Release com as notas de release.
 - `sonar.yml` + `sonar-project.properties`: analisa C/C++ (`core/`, `lv2/`) e
-  Kotlin (`shared/`, `android/`) no SonarQube Cloud, usando o
-  `compile_commands.json` gerado pelo CMake (`-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`)
-  e excluindo `third_party/` e diretórios de build.
+  Kotlin (`shared/`, `android/`) no SonarQube Cloud, gerando
+  `build-sonar/compile_commands.json` com CMake nativo
+  (`-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`), sem Nix, e excluindo `third_party/` e
+  caches/diretórios de build nativos (`.gradle/`, `.kotlin/`, `.cxx/`,
+  `build*/`, `build-sonar/`, `android/build/`, etc.). O scan é ignorado em PRs
+  de forks sem `SONAR_TOKEN`.
 
 Para habilitar o SonarCloud no repositório:
 

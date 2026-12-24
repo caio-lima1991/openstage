@@ -38,6 +38,10 @@ if (androidSdkAvailable) {
 val nativeCoreBuildDir = rootProject.layout.buildDirectory.dir("native-core")
 val nativeCoreLibDir = nativeCoreBuildDir.get().asFile.resolve("core")
 
+val nativeCompilerOverride: String? =
+    providers.gradleProperty("openstage.nativeCompiler").orNull
+        ?: if (providers.environmentVariable("CI").orNull == "true") "clang" else null
+
 val configureNativeCore = tasks.register<Exec>("configureNativeCore") {
     val sourceDir = rootProject.projectDir
     val buildDir = nativeCoreBuildDir.get().asFile
@@ -47,7 +51,8 @@ val configureNativeCore = tasks.register<Exec>("configureNativeCore") {
         rootProject.file("core/include/openstage/stage_dsp.h"),
     )
     outputs.file(buildDir.resolve("build.ninja"))
-    commandLine(
+
+    val args = mutableListOf(
         "cmake",
         "-S", sourceDir.absolutePath,
         "-B", buildDir.absolutePath,
@@ -55,6 +60,16 @@ val configureNativeCore = tasks.register<Exec>("configureNativeCore") {
         "-DOPENSTAGE_BUILD_TESTS=OFF",
         "-DOPENSTAGE_BUILD_LV2=OFF",
     )
+
+    if (nativeCompilerOverride == "clang") {
+        args += listOf(
+            "-DCMAKE_C_COMPILER=clang",
+            "-DCMAKE_CXX_COMPILER=clang++",
+            "-DOPENSTAGE_FORCE_FETCH_SFIZZ=ON",
+        )
+    }
+
+    commandLine(args)
 }
 
 val buildNativeCore = tasks.register<Exec>("buildNativeCore") {
