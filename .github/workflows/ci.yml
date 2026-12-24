@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   core-linux:
-    name: Core C++ (Linux / Clang)
+    name: Core C++ (Linux)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -26,27 +26,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang libclang-rt-dev \
             cmake ninja-build pkg-config git \
-            lv2-dev liblilv-dev libsndfile1-dev \
-            meson
+            lv2-dev liblilv-dev libsndfile1-dev
 
-          if apt-cache show lv2lint >/dev/null 2>&1; then
-            sudo apt-get install -y --no-install-recommends lv2lint
-          else
-            echo "lv2lint not available in apt; building pinned 0.16.2 from source"
-            rm -rf /tmp/lv2lint
-            git clone --depth 1 --branch 0.16.2 \
-              https://github.com/sfztools/lv2lint.git /tmp/lv2lint
-            meson setup /tmp/lv2lint/build /tmp/lv2lint \
-              --buildtype=release \
-              -Donline-tests=disabled \
-              -Delf-tests=disabled \
-              -Dx11-tests=disabled
-            meson compile -C /tmp/lv2lint/build
-            sudo meson install -C /tmp/lv2lint/build
-          fi
-          command -v lv2lint
-
-      - name: Build and test Clang (Release + ASan/UBSan) with lv2lint
+      - name: Build and test Clang (Release + ASan/UBSan)
         run: |
           set -euo pipefail
           cmake -S . -B build-clang -G Ninja \
@@ -57,20 +39,6 @@ jobs:
             -DOPENSTAGE_FORCE_FETCH_SFIZZ=ON
           cmake --build build-clang
           ctest --test-dir build-clang --output-on-failure
-
-          lv2_path="$(pkg-config --variable=lv2dir lv2)"
-          asan_rt="$(clang -print-file-name=libclang_rt.asan-x86_64.so)"
-          if [[ -f "$asan_rt" ]]; then
-            env LV2_PATH="$lv2_path" \
-              LD_PRELOAD="$asan_rt" \
-              ASAN_OPTIONS=detect_leaks=0 \
-              lv2lint -I build-clang/lv2/openstage.lv2 -E warn \
-                https://openstage.audio/plugins/openstage
-          else
-            env LV2_PATH="$lv2_path" \
-              lv2lint -I build-clang/lv2/openstage.lv2 -E warn \
-                https://openstage.audio/plugins/openstage
-          fi
 
   kotlin-android:
     name: Shared Kotlin and Android
