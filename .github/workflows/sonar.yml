@@ -22,29 +22,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@main
-
-      - name: Enable Nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@main
+      # libsfizz is unavailable in Ubuntu's apt; builds pass
+      # -DOPENSTAGE_FORCE_FETCH_SFIZZ=ON to use pinned sfizz 1.2.3 sources.
+      - name: Install native build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang g++ cmake ninja-build pkg-config git \
+            lv2-dev libsndfile1-dev
 
       - name: Build C/C++ and generate compile_commands.json
         run: |
-          nix develop --command bash -euo pipefail -c '
-            cmake -S . -B build-sonar -G Ninja \
-              -DCMAKE_C_COMPILER=clang \
-              -DCMAKE_CXX_COMPILER=clang++ \
-              -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-              -DOPENSTAGE_ENABLE_SANITIZERS=OFF \
-              -DOPENSTAGE_BUILD_TESTS=ON \
-              -DOPENSTAGE_BUILD_LV2=ON \
-              -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-            cmake --build build-sonar
-          '
+          set -euo pipefail
+          cmake -S . -B build-sonar -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DOPENSTAGE_ENABLE_SANITIZERS=OFF \
+            -DOPENSTAGE_BUILD_TESTS=ON \
+            -DOPENSTAGE_BUILD_LV2=ON \
+            -DOPENSTAGE_FORCE_FETCH_SFIZZ=ON \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake --build build-sonar
 
       - name: Verify compilation database
         run: test -s build-sonar/compile_commands.json
