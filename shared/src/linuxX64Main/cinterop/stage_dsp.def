@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# cinterop definition for the public openstage C ABI.
+headers = openstage/stage_dsp.h
+package = audio.openstage.shared.cinterop

@@ -8,41 +8,86 @@
   outputs = { self, nixpkgs }:
     let
       supportedSystems = [ "x86_64-linux" "aarch64-linux" ];
+      lib = nixpkgs.lib;
       eachSystem = f:
-        nixpkgs.lib.genAttrs supportedSystems
-          (system: f nixpkgs.legacyPackages.${system});
+        lib.genAttrs supportedSystems
+          (system:
+            let
+              pkgs = import nixpkgs {
+                inherit system;
+                config = {
+                  # The Android SDK packages are unfree and require license acceptance.
+                  allowUnfree = true;
+                  android_sdk.accept_license = true;
+                };
+              };
+            in
+            f system pkgs);
     in
     {
-      devShells = eachSystem (pkgs: {
-        default = pkgs.mkShell {
-          packages = with pkgs; [
-            gcc
-            clang
-            cmake
-            ninja
-            pkg-config
-            git
-            gdb
-            sfizz
-            lv2
-            lv2lint
-            libsndfile
-            jack2
-            pipewire
-            pipewire.jack
-          ];
+      devShells = eachSystem (system: pkgs:
+        let
+          # Android build tools are x86_64 Linux binaries. Other systems still
+          # get the C++/Kotlin/Native environment without an Android target.
+          androidSdk =
+            if pkgs.stdenv.hostPlatform.isx86_64 && pkgs.stdenv.hostPlatform.isLinux then
+              (pkgs.androidenv.composeAndroidPackages {
+                platformVersions = [ "35" ];
+                buildToolsVersions = [ "35.0.0" ];
+                includeEmulator = false;
+                includeSystemImages = false;
+                includeNDK = false;
+                includeSources = false;
+                includeCmake = false;
+              }).androidsdk
+            else
+              null;
+        in
+        {
+          default = pkgs.mkShell ({
+            packages = with pkgs; [
+              gcc
+              clang
+              cmake
+              ninja
+              pkg-config
+              git
+              gdb
+              sfizz
+              lv2
+              lv2lint
+              libsndfile
+              jack2
+              pipewire
+              pipewire.jack
+              temurin-bin-25
+              gradle_9
+            ] ++ lib.optional (androidSdk != null) androidSdk;
 
-          shellHook = ''
-            echo "openstage dev shell"
-            echo "  compiler: $(c++ --version | head -n 1)"
-            echo "  cmake:    $(cmake --version | head -n 1)"
-            echo "  ninja:    $(ninja --version)"
-            echo "  build:    cmake -B build -G Ninja -DOPENSTAGE_ENABLE_SANITIZERS=ON"
-          '';
-        };
-      });
+            # Kotlin/Native compiler libraries loaded from the JVM need libstdc++.
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+              pkgs.stdenv.cc.cc.lib
+              pkgs.zlib
+            ];
 
-      packages = eachSystem (pkgs: {
+            shellHook = ''
+              echo "openstage dev shell"
+              echo "  compiler: $(c++ --version | head -n 1)"
+              echo "  cmake:    $(cmake --version | head -n 1)"
+              echo "  ninja:    $(ninja --version)"
+              echo "  java:     $(java -version 2>&1 | head -n 1)"
+              echo "  gradle:   $(gradle --version | grep Gradle | head -n 1)"
+              echo "  android:  ''${ANDROID_HOME:-not configured}"
+              echo "  build:    cmake -B build -G Ninja -DOPENSTAGE_ENABLE_SANITIZERS=ON"
+              echo "  kotlin:   ./gradlew :shared:allTests"
+            '';
+          } // lib.optionalAttrs (androidSdk != null) {
+            ANDROID_HOME = "${androidSdk}/libexec/android-sdk";
+            ANDROID_SDK_ROOT = "${androidSdk}/libexec/android-sdk";
+          });
+        });
+
+      packages = eachSystem (system: pkgs: {
         default = pkgs.stdenv.mkDerivation {
           pname = "openstage";
           version = "0.1.0";

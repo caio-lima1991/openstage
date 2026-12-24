@@ -6,6 +6,11 @@
 CMakeUserPresets.json
 compile_commands.json
 
+# Kotlin / Gradle
+.gradle/
+.kotlin/
+**/build/
+
 # Nix
 /result
 /result-*
