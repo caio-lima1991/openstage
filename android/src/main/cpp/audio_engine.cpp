@@ -10,7 +10,37 @@ namespace openstage_android {
 
 namespace {
 constexpr const char* kLogTag = "OpenStageAudio";
+
+constexpr int kAudioApiUnknown = 0;
+constexpr int kAudioApiAAudio = 1;
+constexpr int kAudioApiOpenSLES = 2;
+constexpr int kSharingUnknown = 0;
+constexpr int kSharingExclusive = 1;
+constexpr int kSharingShared = 2;
+
+int32_t map_audio_api(oboe::AudioApi api) noexcept {
+    switch (api) {
+    case oboe::AudioApi::AAudio:
+        return kAudioApiAAudio;
+    case oboe::AudioApi::OpenSLES:
+        return kAudioApiOpenSLES;
+    default:
+        return kAudioApiUnknown;
+    }
 }
+
+int32_t map_sharing_mode(oboe::SharingMode mode) noexcept {
+    switch (mode) {
+    case oboe::SharingMode::Exclusive:
+        return kSharingExclusive;
+    case oboe::SharingMode::Shared:
+        return kSharingShared;
+    default:
+        return kSharingUnknown;
+    }
+}
+
+} // namespace
 
 AndroidAudioEngine::AndroidAudioEngine(double sample_rate, uint32_t max_frames)
     : sample_rate_(sample_rate),
@@ -49,6 +79,9 @@ AndroidAudioEngine::~AndroidAudioEngine() {
 
 std::shared_ptr<oboe::AudioStream> AndroidAudioEngine::open_stream(
     oboe::AudioApi api, oboe::SharingMode sharing) {
+    const uint32_t requested =
+        requested_buffer_frames_.load(std::memory_order_relaxed);
+
     oboe::AudioStreamBuilder builder;
     builder.setDirection(oboe::Direction::Output)
         ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
@@ -56,12 +89,14 @@ std::shared_ptr<oboe::AudioStream> AndroidAudioEngine::open_stream(
         ->setFormat(oboe::AudioFormat::Float)
         ->setChannelCount(oboe::ChannelCount::Stereo)
         ->setSampleRate(static_cast<int32_t>(sample_rate_))
-        ->setFramesPerDataCallback(static_cast<int32_t>(max_frames_))
         ->setUsage(oboe::Usage::Media)
         ->setContentType(oboe::ContentType::Music)
         ->setAudioApi(api)
         ->setDataCallback(this)
         ->setErrorCallback(this);
+    if (requested > 0) {
+        builder.setFramesPerDataCallback(static_cast<int32_t>(requested));
+    }
 
     std::shared_ptr<oboe::AudioStream> stream;
     const oboe::Result result = builder.openStream(stream);
@@ -71,25 +106,34 @@ std::shared_ptr<oboe::AudioStream> AndroidAudioEngine::open_stream(
 
     const int32_t burst = stream->getFramesPerBurst();
     if (burst > 0) {
-        // Two bursts is the usual low-latency sweet spot; request it
+        // Two bursts is the usual low-latency sweet spot; an explicit
+        // callback size may require a slightly larger capacity. Request it
         // best-effort and ignore devices that refuse to resize.
-        const int32_t target =
-            std::max<int32_t>(burst * 2, static_cast<int32_t>(max_frames_));
+        const int32_t target = std::max<int32_t>(
+            burst * 2, requested > 0 ? static_cast<int32_t>(requested) : 0);
         (void)stream->setBufferSizeInFrames(target);
     }
     return stream;
 }
 
-int AndroidAudioEngine::start() {
-    std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-    if (engine_ == nullptr) {
-        return STAGE_ERROR_INVALID_ARGUMENT;
+void AndroidAudioEngine::update_stream_telemetry(
+    const std::shared_ptr<oboe::AudioStream>& stream) {
+    if (!stream) {
+        audio_api_.store(kAudioApiUnknown, std::memory_order_release);
+        sharing_mode_.store(kSharingUnknown, std::memory_order_release);
+        return;
     }
-    if (running_.load(std::memory_order_acquire) && stream_) {
-        return STAGE_OK;
-    }
-    clear_ingress();
+    frames_per_burst_.store(stream->getFramesPerBurst(),
+                            std::memory_order_release);
+    actual_sample_rate_.store(stream->getSampleRate(),
+                              std::memory_order_release);
+    audio_api_.store(map_audio_api(stream->getAudioApi()),
+                     std::memory_order_release);
+    sharing_mode_.store(map_sharing_mode(stream->getSharingMode()),
+                        std::memory_order_release);
+}
 
+int AndroidAudioEngine::open_and_start_stream_locked() {
     std::shared_ptr<oboe::AudioStream> stream =
         open_stream(oboe::AudioApi::AAudio, oboe::SharingMode::Exclusive);
     if (!stream) {
@@ -108,10 +152,8 @@ int AndroidAudioEngine::start() {
     }
 
     stream_error_.store(false, std::memory_order_release);
-    frames_per_burst_.store(stream->getFramesPerBurst(),
-                            std::memory_order_release);
-    actual_sample_rate_.store(stream->getSampleRate(),
-                              std::memory_order_release);
+    stream_xruns_accounted_ = 0;
+    update_stream_telemetry(stream);
     stream_ = std::move(stream);
     running_.store(true, std::memory_order_release);
 
@@ -120,6 +162,8 @@ int AndroidAudioEngine::start() {
         running_.store(false, std::memory_order_release);
         stream_->close();
         stream_.reset();
+        stream_xruns_accounted_ = 0;
+        update_stream_telemetry(nullptr);
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
                             "requestStart failed: %s",
                             oboe::convertToText(start_result));
@@ -128,18 +172,50 @@ int AndroidAudioEngine::start() {
     return STAGE_OK;
 }
 
-void AndroidAudioEngine::stop() {
+int AndroidAudioEngine::start() {
     std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-    running_.store(false, std::memory_order_release);
+    if (engine_ == nullptr) {
+        return STAGE_ERROR_INVALID_ARGUMENT;
+    }
+    if (running_.load(std::memory_order_acquire) && stream_) {
+        return STAGE_OK;
+    }
+    clear_ingress();
+    reset_dsp_state();
+    return open_and_start_stream_locked();
+}
+
+void AndroidAudioEngine::account_stream_xruns_locked() const {
+    if (!stream_) {
+        return;
+    }
+    const auto xruns = stream_->getXRunCount();
+    if (!xruns) {
+        return;
+    }
+    const int32_t current = std::max(0, xruns.value());
+    if (current > stream_xruns_accounted_) {
+        xrun_count_.fetch_add(current - stream_xruns_accounted_,
+                              std::memory_order_relaxed);
+        stream_xruns_accounted_ = current;
+    }
+}
+
+void AndroidAudioEngine::stop_stream_locked() {
+    account_stream_xruns_locked();
     if (stream_) {
-        const auto xruns = stream_->getXRunCount();
-        if (xruns) {
-            xrun_base_.fetch_add(xruns.value(), std::memory_order_relaxed);
-        }
-        stream_->stop();
+        (void)stream_->stop();
         stream_->close();
         stream_.reset();
     }
+    stream_xruns_accounted_ = 0;
+    update_stream_telemetry(nullptr);
+}
+
+void AndroidAudioEngine::stop() {
+    std::lock_guard<std::mutex> lock(lifecycle_mutex_);
+    running_.store(false, std::memory_order_release);
+    stop_stream_locked();
 }
 
 void AndroidAudioEngine::clear_ingress() {
@@ -148,10 +224,14 @@ void AndroidAudioEngine::clear_ingress() {
     }
 }
 
-void AndroidAudioEngine::reset() {
+void AndroidAudioEngine::reset_dsp_state() {
     if (engine_ != nullptr) {
         stage_reset(engine_);
     }
+}
+
+void AndroidAudioEngine::reset() {
+    reset_dsp_state();
 }
 
 bool AndroidAudioEngine::set_param(uint32_t param_id, float value) {
@@ -170,14 +250,8 @@ int AndroidAudioEngine::load_sfz(const char* path) {
 
 int AndroidAudioEngine::xrun_count() const {
     std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-    int32_t total = xrun_base_.load(std::memory_order_relaxed);
-    if (stream_) {
-        const auto current = stream_->getXRunCount();
-        if (current) {
-            total += current.value();
-        }
-    }
-    return total;
+    account_stream_xruns_locked();
+    return xrun_count_.load(std::memory_order_relaxed);
 }
 
 int AndroidAudioEngine::sample_rate() const {
@@ -186,6 +260,62 @@ int AndroidAudioEngine::sample_rate() const {
 
 int AndroidAudioEngine::frames_per_burst() const {
     return frames_per_burst_.load(std::memory_order_relaxed);
+}
+
+int AndroidAudioEngine::set_buffer_frames(uint32_t frames) {
+    if (frames > max_frames_) {
+        return STAGE_ERROR_INVALID_ARGUMENT;
+    }
+    std::lock_guard<std::mutex> lock(lifecycle_mutex_);
+    if (engine_ == nullptr) {
+        return STAGE_ERROR_INVALID_ARGUMENT;
+    }
+    if (requested_buffer_frames_.load(std::memory_order_relaxed) == frames) {
+        return STAGE_OK;
+    }
+    requested_buffer_frames_.store(frames, std::memory_order_release);
+    if (!stream_) {
+        return STAGE_OK;
+    }
+
+    // Rebuild the stream on this control thread so the new callback size is
+    // applied at open time. The audio callback is stopped before the engine
+    // state is reset, preventing stuck notes on the old configuration.
+    const bool was_running = running_.load(std::memory_order_acquire);
+    running_.store(false, std::memory_order_release);
+    stop_stream_locked();
+    clear_ingress();
+    reset_dsp_state();
+    return was_running ? open_and_start_stream_locked() : STAGE_OK;
+}
+
+int AndroidAudioEngine::buffer_frames() const {
+    return static_cast<int>(
+        requested_buffer_frames_.load(std::memory_order_relaxed));
+}
+
+uint64_t AndroidAudioEngine::callback_count() const {
+    return callback_count_.load(std::memory_order_relaxed);
+}
+
+uint64_t AndroidAudioEngine::last_callback_us() const {
+    return last_callback_us_.load(std::memory_order_relaxed);
+}
+
+uint64_t AndroidAudioEngine::max_callback_us() const {
+    return max_callback_us_.load(std::memory_order_relaxed);
+}
+
+int AndroidAudioEngine::audio_api() const {
+    return audio_api_.load(std::memory_order_relaxed);
+}
+
+int AndroidAudioEngine::sharing_mode() const {
+    return sharing_mode_.load(std::memory_order_relaxed);
+}
+
+uint64_t AndroidAudioEngine::last_midi_cc() const {
+    return last_midi_cc_.load(std::memory_order_acquire);
 }
 
 void AndroidAudioEngine::panic() {
@@ -265,6 +395,20 @@ oboe::DataCallbackResult AndroidAudioEngine::onAudioReady(
             const int32_t offset = static_cast<int32_t>(std::clamp<int64_t>(
                 offset_frames, 0, static_cast<int64_t>(num_frames - 1)));
             if (offset >= base && offset < base + chunk) {
+                const uint8_t status = entry.data[0];
+                if (entry.size >= 3 && (status & 0xF0u) == 0xB0u) {
+                    // Publish the last channel CC for MIDI Learn. Only the
+                    // audio thread writes this atomic; readers never block.
+                    const uint64_t previous =
+                        last_midi_cc_.load(std::memory_order_relaxed);
+                    const uint64_t sequence =
+                        static_cast<uint32_t>(previous >> 32) + 1u;
+                    const uint64_t packed =
+                        (sequence << 32) |
+                        (static_cast<uint64_t>(entry.data[1]) << 8) |
+                        static_cast<uint64_t>(entry.data[2]);
+                    last_midi_cc_.store(packed, std::memory_order_release);
+                }
                 (void)stage_push_midi(
                     engine_, static_cast<uint32_t>(offset - base), entry.data,
                     entry.size);
@@ -279,6 +423,20 @@ oboe::DataCallbackResult AndroidAudioEngine::onAudioReady(
             output[out_index] = left_[frame];
             output[out_index + 1] = right_[frame];
         }
+    }
+
+    // Telemetry is lock-free and allocation-free: a single monotonic
+    // timestamp pair plus relaxed/exchange CAS updates kept off the control
+    // path. The contract of onAudioReady allows clock_gettime (vDSO).
+    const uint64_t elapsed_us =
+        (monotonic_time_ns() - block_start_ns) / 1000u;
+    callback_count_.fetch_add(1, std::memory_order_relaxed);
+    last_callback_us_.store(elapsed_us, std::memory_order_relaxed);
+    uint64_t previous_max = max_callback_us_.load(std::memory_order_relaxed);
+    while (elapsed_us > previous_max &&
+           !max_callback_us_.compare_exchange_weak(
+               previous_max, elapsed_us, std::memory_order_relaxed,
+               std::memory_order_relaxed)) {
     }
 
     return oboe::DataCallbackResult::Continue;
@@ -312,33 +470,19 @@ void AndroidAudioEngine::reopen_after_error(oboe::AudioStream* failed_stream) {
     if (stream_ && stream_.get() != failed_stream) {
         return; // A newer stream is already active.
     }
+    account_stream_xruns_locked();
     stream_.reset();
+    stream_xruns_accounted_ = 0;
+    // The failed stream may have dropped note-off messages. Drop queued
+    // stale events and latch a full DSP reset before rendering resumes.
+    clear_ingress();
+    reset_dsp_state();
 
-    std::shared_ptr<oboe::AudioStream> reopened =
-        open_stream(oboe::AudioApi::AAudio, oboe::SharingMode::Exclusive);
-    if (!reopened) {
-        reopened =
-            open_stream(oboe::AudioApi::AAudio, oboe::SharingMode::Shared);
-    }
-    if (!reopened) {
-        reopened = open_stream(oboe::AudioApi::Unspecified,
-                               oboe::SharingMode::Shared);
-    }
-    if (!reopened) {
+    const int result = open_and_start_stream_locked();
+    if (result != STAGE_OK) {
         running_.store(false, std::memory_order_release);
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
                             "Unable to reopen output stream after error");
-        return;
-    }
-    frames_per_burst_.store(reopened->getFramesPerBurst(),
-                            std::memory_order_release);
-    actual_sample_rate_.store(reopened->getSampleRate(),
-                              std::memory_order_release);
-    stream_ = std::move(reopened);
-    if (stream_->requestStart() != oboe::Result::OK) {
-        stream_->close();
-        stream_.reset();
-        running_.store(false, std::memory_order_release);
     }
 }
 

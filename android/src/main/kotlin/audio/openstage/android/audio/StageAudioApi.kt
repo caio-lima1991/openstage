@@ -15,7 +15,52 @@ object StageStatus {
 
 data class AudioConfig(
     val sampleRate: Int = 48_000,
-    val maxFrames: Int = 128,
+    /** Pre-allocated maximum block size passed to stage_create(). */
+    val maxFrames: Int = 512,
+    /** Requested Oboe data callback size; 0 means automatic. */
+    val bufferFrames: Int = 128,
+)
+
+/** Native telemetry enum values shared with audio_engine.cpp. */
+object StageAudioApiKind {
+    const val UNKNOWN = 0
+    const val AAUDIO = 1
+    const val OPENSL_ES = 2
+
+    fun label(value: Int): String = when (value) {
+        AAUDIO -> "AAudio"
+        OPENSL_ES -> "OpenSLES"
+        else -> "—"
+    }
+}
+
+object StageSharingMode {
+    const val UNKNOWN = 0
+    const val EXCLUSIVE = 1
+    const val SHARED = 2
+
+    fun label(value: Int): String = when (value) {
+        EXCLUSIVE -> "Exclusive"
+        SHARED -> "Shared"
+        else -> "—"
+    }
+}
+
+object AudioBufferFrames {
+    const val AUTO = 0
+    val OPTIONS: List<Int> = listOf(AUTO, 128, 256, 512)
+
+    fun label(frames: Int): String = if (frames <= 0) "Auto" else frames.toString()
+
+    fun isAllowed(frames: Int, maxFrames: Int): Boolean =
+        frames == AUTO || (frames in 16..maxFrames && frames in OPTIONS)
+}
+
+/** Last channel MIDI CC observed by the audio callback. */
+data class MidiCcSample(
+    val controller: Int,
+    val value: Int,
+    val sequence: Long,
 )
 
 /**
@@ -33,6 +78,14 @@ interface StageAudioApi {
     fun xRunCount(handle: Long): Int
     fun sampleRate(handle: Long): Int
     fun framesPerBurst(handle: Long): Int
+    fun setBufferFrames(handle: Long, frames: Int): Int
+    fun bufferFrames(handle: Long): Int
+    fun callbackCount(handle: Long): Long
+    fun lastCallbackUs(handle: Long): Long
+    fun maxCallbackUs(handle: Long): Long
+    fun audioApi(handle: Long): Int
+    fun sharingMode(handle: Long): Int
+    fun lastMidiCc(handle: Long): MidiCcSample?
     fun panic(handle: Long)
     fun midiDeviceCount(handle: Long): Int
     fun midiSummary(handle: Long): String
@@ -61,6 +114,38 @@ class NativeStageAudioApi : StageAudioApi {
 
     override fun framesPerBurst(handle: Long): Int =
         NativeStage.nativeGetFramesPerBurst(handle)
+
+    override fun setBufferFrames(handle: Long, frames: Int): Int =
+        NativeStage.nativeSetBufferFrames(handle, frames)
+
+    override fun bufferFrames(handle: Long): Int =
+        NativeStage.nativeGetBufferFrames(handle)
+
+    override fun callbackCount(handle: Long): Long =
+        NativeStage.nativeGetCallbackCount(handle)
+
+    override fun lastCallbackUs(handle: Long): Long =
+        NativeStage.nativeGetLastCallbackUs(handle)
+
+    override fun maxCallbackUs(handle: Long): Long =
+        NativeStage.nativeGetMaxCallbackUs(handle)
+
+    override fun audioApi(handle: Long): Int =
+        NativeStage.nativeGetAudioApi(handle)
+
+    override fun sharingMode(handle: Long): Int =
+        NativeStage.nativeGetSharingMode(handle)
+
+    override fun lastMidiCc(handle: Long): MidiCcSample? {
+        val packed = NativeStage.nativeGetLastMidiCc(handle)
+        val sequence = packed ushr 32
+        if (sequence == 0L) return null
+        return MidiCcSample(
+            controller = ((packed ushr 8) and 0xFFL).toInt(),
+            value = (packed and 0xFFL).toInt(),
+            sequence = sequence,
+        )
+    }
 
     override fun panic(handle: Long) = NativeStage.nativePanic(handle)
 

@@ -6,9 +6,12 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import audio.openstage.android.audio.AudioBufferFrames
 import audio.openstage.android.audio.AudioConfig
 import audio.openstage.android.audio.NativeStageAudioApi
 import audio.openstage.android.audio.StageAudioApi
+import audio.openstage.android.audio.StageAudioApiKind
+import audio.openstage.android.audio.StageSharingMode
 import audio.openstage.android.audio.StageStatus
 import audio.openstage.android.midi.AndroidMidiDeviceTracker
 import audio.openstage.android.midi.MidiConnectionState
@@ -21,6 +24,10 @@ import audio.openstage.android.storage.SfzImportResult
 import audio.openstage.android.storage.SfzInstrument
 import audio.openstage.android.storage.SfzRepository
 import audio.openstage.shared.model.DomainViolation
+import audio.openstage.shared.model.MidiCcBinding
+import audio.openstage.shared.model.MidiCcMapper
+import audio.openstage.shared.model.MidiCcTarget
+import audio.openstage.shared.model.MidiCcValidator
 import audio.openstage.shared.model.Performance
 import audio.openstage.shared.model.PerformanceValidationException
 import audio.openstage.shared.model.PerformanceValidator
@@ -55,6 +62,13 @@ data class StageUiState(
     val sampleRate: Int = 0,
     val framesPerBurst: Int = 0,
     val xRuns: Int = 0,
+    val callbackCount: Long = 0L,
+    val lastCallbackUs: Long = 0L,
+    val maxCallbackUs: Long = 0L,
+    val audioApi: String = "—",
+    val sharingMode: String = "—",
+    val bufferFrames: Int = 0,
+    val midiLearnTarget: MidiCcTarget? = null,
     val midi: MidiConnectionState = MidiConnectionState(),
 ) {
     companion object {
@@ -85,6 +99,7 @@ class StageViewModel(
     private var loadedSfzPath: String? = null
     private val sfzLoadMutex = Mutex()
     private var destroyed = false
+    private var midiLearnSequence: Long = 0L
 
     init {
         val userBank = presetStore.loadBank()
@@ -106,6 +121,7 @@ class StageViewModel(
             } else {
                 "Carregando instrumento SFZ..."
             },
+            bufferFrames = config.bufferFrames,
         )
 
         ensureEngine()
@@ -137,7 +153,26 @@ class StageViewModel(
             }
             return
         }
-        _uiState.update { it.copy(audioHandle = handle) }
+        val requestedBuffer = config.bufferFrames
+        val acceptedBuffer = if (AudioBufferFrames.isAllowed(requestedBuffer, config.maxFrames)) {
+            try {
+                if (audioApi.setBufferFrames(handle, requestedBuffer) == StageStatus.OK) {
+                    requestedBuffer
+                } else {
+                    0
+                }
+            } catch (_: Throwable) {
+                0
+            }
+        } else {
+            0
+        }
+        _uiState.update {
+            it.copy(
+                audioHandle = handle,
+                bufferFrames = acceptedBuffer,
+            )
+        }
     }
 
     private fun loadInstruments() {
@@ -354,6 +389,135 @@ class StageViewModel(
         }
     }
 
+    fun setBufferFrames(frames: Int) {
+        if (!AudioBufferFrames.isAllowed(frames, config.maxFrames)) {
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Buffer inválido: $frames. Use Auto, 128, 256 ou 512 " +
+                        "(máximo ${config.maxFrames} amostras).",
+                )
+            }
+            return
+        }
+        ensureEngine()
+        val currentHandle = handle
+        if (currentHandle == 0L) {
+            _uiState.update { it.copy(bufferFrames = frames) }
+            return
+        }
+        val result = try {
+            audioApi.setBufferFrames(currentHandle, frames)
+        } catch (error: Throwable) {
+            _uiState.update {
+                it.copy(statusMessage = "Falha ao alterar buffer: ${error.message}")
+            }
+            return
+        }
+        if (result != StageStatus.OK) {
+            _uiState.update {
+                it.copy(statusMessage = "Falha ao alterar buffer (código $result).")
+            }
+            return
+        }
+        val actual = try {
+            audioApi.bufferFrames(currentHandle)
+        } catch (_: Throwable) {
+            frames
+        }
+        _uiState.update {
+            it.copy(
+                bufferFrames = actual,
+                statusMessage = null,
+            )
+        }
+        refreshStatus()
+    }
+
+    fun beginMidiLearn(target: MidiCcTarget) {
+        val currentHandle = handle
+        midiLearnSequence = if (currentHandle != 0L) {
+            try {
+                audioApi.lastMidiCc(currentHandle)?.sequence ?: 0L
+            } catch (_: Throwable) {
+                0L
+            }
+        } else {
+            0L
+        }
+        _uiState.update {
+            it.copy(
+                midiLearnTarget = target,
+                statusMessage = "MIDI Learn: mova o controlador para ${target.parameterPath}...",
+            )
+        }
+    }
+
+    fun cancelMidiLearn() {
+        _uiState.update { it.copy(midiLearnTarget = null) }
+    }
+
+    fun bindMidiCc(controller: Int, target: MidiCcTarget) {
+        val binding = MidiCcBinding(controller = controller, target = target)
+        val violations = MidiCcValidator.validate(binding)
+        if (violations.isNotEmpty()) {
+            showValidationError(violations)
+            return
+        }
+        updatePerformance { current ->
+            current.copy(midiCc = current.midiCc.withBinding(binding))
+        }
+    }
+
+    fun removeMidiCcBinding(controller: Int) {
+        if (controller !in 0..127) {
+            return
+        }
+        updatePerformance { current ->
+            current.copy(midiCc = current.midiCc.withoutController(controller))
+        }
+    }
+
+    fun setMidiCcBindingEnabled(controller: Int, enabled: Boolean) {
+        if (controller !in 0..127) {
+            return
+        }
+        updatePerformance { current ->
+            current.copy(
+                midiCc = current.midiCc.withBindingEnabled(controller, enabled),
+            )
+        }
+    }
+
+    private fun completeMidiLearn(controller: Int, value: Int) {
+        val target = _uiState.value.midiLearnTarget ?: return
+        val binding = MidiCcBinding(controller = controller, target = target)
+        val violations = MidiCcValidator.validate(binding)
+        if (violations.isNotEmpty()) {
+            _uiState.update { it.copy(midiLearnTarget = null) }
+            showValidationError(violations)
+            return
+        }
+        val before = _uiState.value.performance
+        val updated = try {
+            before.copy(midiCc = before.midiCc.withBinding(binding))
+        } catch (error: IllegalArgumentException) {
+            _uiState.update {
+                it.copy(
+                    midiLearnTarget = null,
+                    statusMessage = "MIDI Learn inválido: ${error.message}",
+                )
+            }
+            return
+        }
+        commitPerformance(updated, full = false)
+        _uiState.update {
+            it.copy(
+                midiLearnTarget = null,
+                statusMessage = "MIDI Learn: CC $controller (valor $value) → ${target.parameterPath}",
+            )
+        }
+    }
+
     fun setSlotEnabled(slot: SlotId, enabled: Boolean) {
         updatePerformance { performance ->
             when (slot) {
@@ -555,7 +719,14 @@ class StageViewModel(
         refreshStatus()
         if (_uiState.value.sampleRate == 0) {
             _uiState.update {
-                it.copy(sampleRate = config.sampleRate, framesPerBurst = config.maxFrames)
+                it.copy(
+                    sampleRate = config.sampleRate,
+                    framesPerBurst = if (config.bufferFrames > 0) {
+                        config.bufferFrames
+                    } else {
+                        config.maxFrames
+                    },
+                )
             }
         }
         startMidi(currentHandle)
@@ -612,19 +783,68 @@ class StageViewModel(
         if (currentHandle == 0L) {
             return
         }
+        val pendingLearn = _uiState.value.midiLearnTarget
         try {
             val xRuns = audioApi.xRunCount(currentHandle)
             val sampleRate = audioApi.sampleRate(currentHandle)
             val burst = audioApi.framesPerBurst(currentHandle)
+            val callbackCount = audioApi.callbackCount(currentHandle)
+            val lastCallbackUs = audioApi.lastCallbackUs(currentHandle)
+            val maxCallbackUs = audioApi.maxCallbackUs(currentHandle)
+            val audioApiName = StageAudioApiKind.label(audioApi.audioApi(currentHandle))
+            val sharingMode = StageSharingMode.label(audioApi.sharingMode(currentHandle))
+            val bufferFrames = audioApi.bufferFrames(currentHandle)
             _uiState.update {
                 it.copy(
                     xRuns = xRuns,
                     sampleRate = if (sampleRate > 0) sampleRate else it.sampleRate,
                     framesPerBurst = if (burst > 0) burst else it.framesPerBurst,
+                    callbackCount = callbackCount,
+                    lastCallbackUs = lastCallbackUs,
+                    maxCallbackUs = maxCallbackUs,
+                    audioApi = audioApiName,
+                    sharingMode = sharingMode,
+                    bufferFrames = bufferFrames,
                 )
             }
         } catch (_: Throwable) {
             // Status refresh is best-effort and must never kill the stage UI.
+        }
+        val sample = try {
+            audioApi.lastMidiCc(currentHandle)
+        } catch (_: Throwable) {
+            null
+        }
+        if (sample != null && sample.sequence > midiLearnSequence) {
+            midiLearnSequence = sample.sequence
+            if (pendingLearn != null) {
+                completeMidiLearn(sample.controller, sample.value)
+            } else {
+                applyIncomingMidiCc(sample.controller, sample.value)
+            }
+        }
+    }
+
+    /**
+     * Applies an incoming hardware CC through the persisted mapping. A CC that
+     * maps to the value already in the performance is ignored, preventing
+     * redundant native updates and control-loop echoes.
+     */
+    private fun applyIncomingMidiCc(controller: Int, value: Int) {
+        val current = _uiState.value.performance
+        if (current.midiCc.bindingFor(controller) == null) {
+            return
+        }
+        val updated = try {
+            MidiCcMapper.apply(current, controller, value)
+        } catch (error: IllegalArgumentException) {
+            _uiState.update {
+                it.copy(statusMessage = "MIDI CC inválido: ${error.message}")
+            }
+            return
+        }
+        if (updated != current) {
+            commitPerformance(updated, full = false)
         }
     }
 

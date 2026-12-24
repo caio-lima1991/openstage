@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -58,12 +59,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import audio.openstage.android.StageUiState
 import audio.openstage.android.StageViewModel
+import audio.openstage.android.audio.AudioBufferFrames
 import audio.openstage.shared.model.DelaySettings
 import audio.openstage.shared.model.DriveSettings
 import audio.openstage.shared.model.EqSettings
 import audio.openstage.shared.model.FxModType
 import audio.openstage.shared.model.FxSettings
 import audio.openstage.shared.model.LeslieSpeed
+import audio.openstage.shared.model.MidiCcTarget
 import audio.openstage.shared.model.ModSettings
 import audio.openstage.shared.model.OrganSlot
 import audio.openstage.shared.model.Performance
@@ -94,6 +97,8 @@ fun StageScreen(viewModel: StageViewModel) {
         }
     }
 
+    var showAboutLicenses by remember { mutableStateOf(false) }
+
     LaunchedEffect(state.audioRunning) {
         while (state.audioRunning) {
             viewModel.refreshStatus()
@@ -111,7 +116,11 @@ fun StageScreen(viewModel: StageViewModel) {
                 .padding(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            StatusBar(state = state, viewModel = viewModel)
+            StatusBar(
+                state = state,
+                viewModel = viewModel,
+                onShowAboutLicenses = { showAboutLicenses = true },
+            )
 
             state.sfzNotice?.let { notice ->
                 NoticeRow(
@@ -162,61 +171,161 @@ fun StageScreen(viewModel: StageViewModel) {
             }
         }
     }
+
+    if (showAboutLicenses) {
+        AboutLicensesDialog(onDismiss = { showAboutLicenses = false })
+    }
 }
 
 @Composable
-private fun StatusBar(state: StageUiState, viewModel: StageViewModel) {
+private fun StatusBar(
+    state: StageUiState,
+    viewModel: StageViewModel,
+    onShowAboutLicenses: () -> Unit,
+) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(6.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            val midiText = when {
-                !state.midi.permissionGranted -> "MIDI: permissão Bluetooth negada"
-                state.midi.devices.isNotEmpty() -> "MIDI: " + state.midi.devices.joinToString(", ") {
-                    "${it.kind} ${it.name}"
-                }
-
-                !state.midi.error.isNullOrBlank() -> "MIDI: ${state.midi.error}"
-                else -> "MIDI: aguardando dispositivo (USB/BLE/Virtual)"
-            }
-            Text(
-                text = midiText,
-                color = if (state.midi.devices.isNotEmpty()) {
-                    MaterialTheme.colorScheme.tertiary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1.1f),
-            )
-            Text(
-                text = "SR ${state.sampleRate} Hz · burst ${state.framesPerBurst} · xruns ${state.xRuns}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                maxLines = 1,
-                modifier = Modifier.weight(0.9f),
-            )
-            Button(
-                onClick = viewModel::panic,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = Color(0xFF240000),
-                ),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                modifier = Modifier.heightIn(min = 28.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Panic CC123", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                val midiText = when {
+                    !state.midi.permissionGranted -> "MIDI: permissão Bluetooth negada"
+                    state.midi.devices.isNotEmpty() -> "MIDI: " + state.midi.devices.joinToString(", ") {
+                        "${it.kind} ${it.name}"
+                    }
+
+                    !state.midi.error.isNullOrBlank() -> "MIDI: ${state.midi.error}"
+                    else -> "MIDI: aguardando dispositivo (USB/BLE/Virtual)"
+                }
+                Text(
+                    text = midiText,
+                    color = if (state.midi.devices.isNotEmpty()) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = onShowAboutLicenses,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 28.dp),
+                ) {
+                    Text("Sobre e Licenças", fontSize = 10.sp)
+                }
+                Button(
+                    onClick = viewModel::panic,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = Color(0xFF240000),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 28.dp),
+                ) {
+                    Text("Panic CC123", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "SR ${state.sampleRate} Hz · burst ${state.framesPerBurst} · xruns ${state.xRuns} · " +
+                        "${state.audioApi}/${state.sharingMode} · cb ${state.callbackCount} · " +
+                        "last ${state.lastCallbackUs} µs · max ${state.maxCallbackUs} µs",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Buffer",
+                    fontSize = 9.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(modifier = Modifier.width(220.dp)) {
+                    ChoiceRow(
+                        options = AudioBufferFrames.OPTIONS.map { option ->
+                            AudioBufferFrames.label(option) to (state.bufferFrames == option)
+                        },
+                        onSelect = { index ->
+                            viewModel.setBufferFrames(AudioBufferFrames.OPTIONS[index])
+                        },
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AboutLicensesDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sobre e Licenças") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "OpenStage — aplicativo de palco e motor de áudio open source.",
+                    fontSize = 12.sp,
+                )
+                Text(
+                    "OpenStage (aplicativo, motor DSP, plugin LV2 e pontes Android): " +
+                        "GPL-3.0-or-later.",
+                    fontSize = 11.sp,
+                )
+                Text(
+                    "setBfree (modelagem de órgão tonewheel, código embutido em third_party/setBfree): " +
+                        "GPLv2 (GPL-2.0, GNU General Public License versão 2).",
+                    fontSize = 11.sp,
+                )
+                Text(
+                    "libsfizz (reprodução de instrumentos SFZ): BSD-2-Clause.",
+                    fontSize = 11.sp,
+                )
+                Text(
+                    "Oboe (saída de áudio AAudio/OpenSL ES no Android): Apache-2.0.",
+                    fontSize = 11.sp,
+                )
+                Text(
+                    "Acesso ao código-fonte: o código correspondente desta versão, incluindo " +
+                        "fontes, arquivos de build e este aviso de licenças, está disponível em " +
+                        "https://openstage.audio/ e no repositório público do projeto. " +
+                        "Para obter uma cópia do código-fonte correspondente ou esclarecer " +
+                        "dúvidas de licenciamento, contate maintainers@openstage.audio.",
+                    fontSize = 11.sp,
+                )
+                Text(
+                    "As licenças completas acompanham o repositório (LICENSE e " +
+                        "third_party/setBfree/COPYING).",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Fechar")
+            }
+        },
+    )
 }
 
 @Composable
@@ -427,6 +536,77 @@ private fun PerformancePanel(
                 valueText = dbText(performance.masterGainDb),
                 onChange = viewModel::setMasterGainDb,
             )
+        }
+
+        PanelCard {
+            Text(
+                "MIDI Learn",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            var learnTarget by remember { mutableStateOf(MidiCcTarget.MASTER_GAIN_DB) }
+            val learning = state.midiLearnTarget != null
+            StageDropdown(
+                label = "Parâmetro",
+                selectedText = state.midiLearnTarget?.parameterPath ?: learnTarget.parameterPath,
+                items = MidiCcTarget.entries.map { target ->
+                    target.parameterPath to {
+                        learnTarget = target
+                    }
+                },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (learning) {
+                    OutlinedButton(
+                        onClick = viewModel::cancelMidiLearn,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                    ) {
+                        Text("Cancelar", fontSize = 10.sp, maxLines = 1)
+                    }
+                } else {
+                    Button(
+                        onClick = { viewModel.beginMidiLearn(learnTarget) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                    ) {
+                        Text("Aprender CC", fontSize = 10.sp, maxLines = 1)
+                    }
+                }
+            }
+            if (learning) {
+                Text(
+                    "Mova o controlador MIDI desejado...",
+                    fontSize = 9.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            state.performance.midiCc.bindings.forEach { binding ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "CC ${binding.controller} → ${binding.target.parameterPath}" +
+                            if (binding.enabled) "" else " (off)",
+                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { viewModel.removeMidiCcBinding(binding.controller) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        modifier = Modifier.heightIn(min = 24.dp),
+                    ) {
+                        Text("Remover", fontSize = 9.sp)
+                    }
+                }
+            }
         }
     }
 }

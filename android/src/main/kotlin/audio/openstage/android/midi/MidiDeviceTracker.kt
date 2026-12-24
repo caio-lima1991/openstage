@@ -99,6 +99,14 @@ class AndroidMidiDeviceTracker(
 
     override fun start(engineHandle: Long, onState: (MidiConnectionState) -> Unit) {
         handler.post {
+            if (started && this.engineHandle == engineHandle) {
+                // Idempotent restart after a native stream reopen: keep the
+                // existing AMidi pollers instead of detaching and respawning
+                // them (which could double-start polling threads).
+                listener = onState
+                emitState()
+                return@post
+            }
             if (started) {
                 stopInternal(emit = false)
             }

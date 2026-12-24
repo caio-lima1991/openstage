@@ -156,6 +156,73 @@ Java_audio_openstage_android_nativebridge_NativeStage_nativeGetFramesPerBurst(
     return engine ? engine->frames_per_burst() : 0;
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_audio_openstage_android_nativebridge_NativeStage_nativeSetBufferFrames(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint frames) {
+    auto engine = lookup_engine(handle);
+    if (!engine || frames < 0) {
+        return STAGE_ERROR_INVALID_ARGUMENT;
+    }
+    return engine->set_buffer_frames(static_cast<uint32_t>(frames));
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_audio_openstage_android_nativebridge_NativeStage_nativeGetBufferFrames(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto engine = lookup_engine(handle);
+    return engine ? engine->buffer_frames() : 0;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_audio_openstage_android_nativebridge_NativeStage_nativeGetCallbackCount(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto engine = lookup_engine(handle);
+    return engine
+               ? static_cast<jlong>(engine->callback_count())
+               : 0;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_audio_openstage_android_nativebridge_NativeStage_nativeGetLastCallbackUs(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto engine = lookup_engine(handle);
+    return engine
+               ? static_cast<jlong>(engine->last_callback_us())
+               : 0;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_audio_openstage_android_nativebridge_NativeStage_nativeGetMaxCallbackUs(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto engine = lookup_engine(handle);
+    return engine
+               ? static_cast<jlong>(engine->max_callback_us())
+               : 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_audio_openstage_android_nativebridge_NativeStage_nativeGetAudioApi(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto engine = lookup_engine(handle);
+    return engine ? engine->audio_api() : 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_audio_openstage_android_nativebridge_NativeStage_nativeGetSharingMode(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto engine = lookup_engine(handle);
+    return engine ? engine->sharing_mode() : 0;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_audio_openstage_android_nativebridge_NativeStage_nativeGetLastMidiCc(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto engine = lookup_engine(handle);
+    return engine
+               ? static_cast<jlong>(engine->last_midi_cc())
+               : 0;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_audio_openstage_android_nativebridge_NativeStage_nativePanic(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {

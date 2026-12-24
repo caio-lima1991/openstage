@@ -243,7 +243,9 @@ int MidiInputManager::attach(JNIEnv* env, int device_id, jobject midi_device,
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& existing : devices_) {
         if (existing->id == device_id) {
-            return -2; // already attached
+            // Idempotent attach: a duplicate JNI call must never spawn a
+            // second AMidi polling thread for the same device.
+            return 0;
         }
     }
 

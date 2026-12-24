@@ -3,7 +3,11 @@
 package audio.openstage.android
 
 import android.net.Uri
+import audio.openstage.android.audio.AudioConfig
+import audio.openstage.android.audio.MidiCcSample
 import audio.openstage.android.audio.StageAudioApi
+import audio.openstage.android.audio.StageAudioApiKind
+import audio.openstage.android.audio.StageSharingMode
 import audio.openstage.android.audio.StageStatus
 import audio.openstage.android.midi.MidiConnectionState
 import audio.openstage.android.midi.MidiDeviceTracker
@@ -12,6 +16,9 @@ import audio.openstage.android.storage.PresetStore
 import audio.openstage.android.storage.SfzImportResult
 import audio.openstage.android.storage.SfzInstrument
 import audio.openstage.android.storage.SfzRepository
+import audio.openstage.shared.model.MidiCcBinding
+import audio.openstage.shared.model.MidiCcMap
+import audio.openstage.shared.model.MidiCcTarget
 import audio.openstage.shared.model.Performance
 import audio.openstage.shared.model.PerformanceLayout
 import audio.openstage.shared.model.PerformanceValidator
@@ -48,6 +55,15 @@ class StageViewModelTest {
         var sampleRateValue = 48_000
         var framesPerBurstValue = 128
         var xRunsValue = 0
+        var bufferFramesValue = 0
+        var setBufferResult = StageStatus.OK
+        val setBufferCalls = mutableListOf<Int>()
+        var callbackCountValue = 0L
+        var lastCallbackUsValue = 0L
+        var maxCallbackUsValue = 0L
+        var audioApiValue = StageAudioApiKind.AAUDIO
+        var sharingModeValue = StageSharingMode.EXCLUSIVE
+        var lastMidiCcValue: MidiCcSample? = null
 
         override fun create(sampleRate: Int, maxFrames: Int): Long {
             created += sampleRate to maxFrames
@@ -84,6 +100,28 @@ class StageViewModelTest {
         override fun sampleRate(handle: Long): Int = sampleRateValue
 
         override fun framesPerBurst(handle: Long): Int = framesPerBurstValue
+
+        override fun setBufferFrames(handle: Long, frames: Int): Int {
+            setBufferCalls += frames
+            if (setBufferResult == StageStatus.OK) {
+                bufferFramesValue = frames
+            }
+            return setBufferResult
+        }
+
+        override fun bufferFrames(handle: Long): Int = bufferFramesValue
+
+        override fun callbackCount(handle: Long): Long = callbackCountValue
+
+        override fun lastCallbackUs(handle: Long): Long = lastCallbackUsValue
+
+        override fun maxCallbackUs(handle: Long): Long = maxCallbackUsValue
+
+        override fun audioApi(handle: Long): Int = audioApiValue
+
+        override fun sharingMode(handle: Long): Int = sharingModeValue
+
+        override fun lastMidiCc(handle: Long): MidiCcSample? = lastMidiCcValue
 
         override fun panic(handle: Long) {
             panicCount++
@@ -159,6 +197,7 @@ class StageViewModelTest {
     )
 
     private fun fixture(
+        config: AudioConfig = AudioConfig(),
         configure: Fixture.() -> Unit = {},
     ): Fixture {
         val audio = FakeStageAudioApi()
@@ -170,6 +209,7 @@ class StageViewModelTest {
             sfzRepository = sfz,
             presetStore = store,
             midiTracker = midi,
+            config = config,
             ioDispatcher = mainDispatcherRule.dispatcher,
         )
         val fixture = Fixture(viewModel, audio, sfz, store, midi)
@@ -180,7 +220,9 @@ class StageViewModelTest {
     @Test
     fun init_createsEngineAndSendsCompleteDefaultPerformance() {
         val f = fixture()
-        assertEquals(listOf(48_000 to 128), f.audio.created)
+        assertEquals(listOf(48_000 to 512), f.audio.created)
+        assertEquals(listOf(128), f.audio.setBufferCalls)
+        assertEquals(128, f.viewModel.uiState.value.bufferFrames)
         assertEquals(42L, f.viewModel.uiState.value.audioHandle)
         val expected = StageParamMapper.parameterCalls(f.viewModel.uiState.value.performance)
         assertEquals(expected.map { it.first.toInt() }, f.audio.params.map { it.second })
@@ -357,5 +399,115 @@ class StageViewModelTest {
         f.viewModel.onAudioStop()
         assertEquals(f.viewModel.uiState.value.performance, f.store.storedPerformance)
         assertEquals(1, f.store.saveCount)
+    }
+
+    @Test
+    fun audioTelemetry_isRefreshedFromNativeCounters() {
+        val f = fixture()
+        f.audio.callbackCountValue = 321L
+        f.audio.lastCallbackUsValue = 420L
+        f.audio.maxCallbackUsValue = 1_100L
+        f.audio.audioApiValue = StageAudioApiKind.OPENSL_ES
+        f.audio.sharingModeValue = StageSharingMode.SHARED
+
+        f.viewModel.onAudioStart()
+
+        val state = f.viewModel.uiState.value
+        assertEquals(321L, state.callbackCount)
+        assertEquals(420L, state.lastCallbackUs)
+        assertEquals(1_100L, state.maxCallbackUs)
+        assertEquals("OpenSLES", state.audioApi)
+        assertEquals("Shared", state.sharingMode)
+        assertEquals(128, state.bufferFrames)
+    }
+
+    @Test
+    fun setBufferFrames_validatesOptionsAndPreallocatedMaximum() {
+        val f = fixture(config = AudioConfig(maxFrames = 256, bufferFrames = 128))
+
+        f.viewModel.setBufferFrames(300)
+        assertTrue(f.viewModel.uiState.value.statusMessage!!.contains("Buffer inválido"))
+        assertEquals(128, f.viewModel.uiState.value.bufferFrames)
+
+        f.viewModel.setBufferFrames(512)
+        assertTrue(f.viewModel.uiState.value.statusMessage!!.contains("Buffer inválido"))
+        assertEquals(128, f.viewModel.uiState.value.bufferFrames)
+
+        f.viewModel.setBufferFrames(256)
+        assertEquals(256, f.viewModel.uiState.value.bufferFrames)
+        assertEquals(listOf(128, 256), f.audio.setBufferCalls)
+
+        f.viewModel.setBufferFrames(0)
+        assertEquals(0, f.viewModel.uiState.value.bufferFrames)
+        assertEquals(listOf(128, 256, 0), f.audio.setBufferCalls)
+    }
+
+    @Test
+    fun midiLearn_persistsMappingAndAppliesIncomingCcsWithoutFeedback() {
+        val f = fixture()
+        f.viewModel.onAudioStart()
+        f.audio.lastMidiCcValue = MidiCcSample(controller = 7, value = 64, sequence = 10L)
+
+        f.viewModel.beginMidiLearn(MidiCcTarget.SYNTH_CUTOFF_HZ)
+        f.viewModel.refreshStatus()
+        assertEquals(MidiCcTarget.SYNTH_CUTOFF_HZ, f.viewModel.uiState.value.midiLearnTarget)
+
+        f.audio.lastMidiCcValue = MidiCcSample(controller = 74, value = 64, sequence = 11L)
+        f.viewModel.refreshStatus()
+
+        val learned = f.viewModel.uiState.value
+        assertNull(learned.midiLearnTarget)
+        val binding = learned.performance.midiCc.bindingFor(74)
+        assertEquals(MidiCcTarget.SYNTH_CUTOFF_HZ, binding?.target)
+        f.audio.params.clear()
+        f.audio.lastMidiCcValue = MidiCcSample(controller = 74, value = 0, sequence = 12L)
+        f.viewModel.refreshStatus()
+        val cutoffAfter = f.viewModel.uiState.value.performance.synth.cutoffHz
+        assertTrue(cutoffAfter < 25f)
+        assertTrue(f.audio.params.any { it.second == StageParamMapper.SYNTH_CUTOFF_HZ.toInt() })
+
+        // Repeating the same value must not resend native parameters.
+        f.audio.params.clear()
+        f.audio.lastMidiCcValue = MidiCcSample(controller = 74, value = 0, sequence = 13L)
+        f.viewModel.refreshStatus()
+        assertTrue(f.audio.params.isEmpty())
+
+        // Persisted when the stage stops.
+        f.viewModel.onAudioStop()
+        val persisted = f.store.storedPerformance!!.midiCc.bindingFor(74)
+        assertEquals(MidiCcTarget.SYNTH_CUTOFF_HZ, persisted?.target)
+        assertTrue(f.store.storedPerformance!!.synth.cutoffHz < 25f)
+    }
+
+    @Test
+    fun existingMidiBindingsApplyDrawbarsAndFxBypassAtRuntime() {
+        val f = fixture()
+        val withBindings = Performance()
+            .copy(
+                midiCc = MidiCcMap(
+                    listOf(
+                        MidiCcBinding(20, MidiCcTarget.ORGAN_DRAWBAR_0),
+                        MidiCcBinding(21, MidiCcTarget.FX_ENABLE),
+                    ),
+                ),
+            )
+        f.store.storedPerformance = withBindings
+        val vm = StageViewModel(
+            audioApi = f.audio,
+            sfzRepository = f.sfz,
+            presetStore = f.store,
+            midiTracker = f.midi,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+        )
+        vm.onAudioStart()
+        vm.refreshStatus()
+
+        f.audio.lastMidiCcValue = MidiCcSample(20, 0, 1L)
+        vm.refreshStatus()
+        assertEquals(0, vm.uiState.value.performance.organ.drawbars[0])
+
+        f.audio.lastMidiCcValue = MidiCcSample(21, 0, 2L)
+        vm.refreshStatus()
+        assertFalse(vm.uiState.value.performance.fx.enabled)
     }
 }

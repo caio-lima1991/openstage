@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MidiCcTest {
@@ -120,5 +121,104 @@ class MidiCcTest {
         assertFailsWith<IllegalArgumentException> {
             MidiCcMapper.roundToCc(Float.NaN, 0.0f, 1.0f)
         }
+    }
+
+    @Test
+    fun applyCoversDrawbarsCutoffAndFxBypassTargets() {
+        val base = Performance(
+            synth = Performance().synth.copy(cutoffHz = 8_000.0f),
+            fx = Performance().fx.copy(enabled = true),
+            midiCc = MidiCcMap(
+                bindings = listOf(
+                    MidiCcBinding(20, MidiCcTarget.ORGAN_DRAWBAR_3),
+                    MidiCcBinding(21, MidiCcTarget.ORGAN_DRAWBAR_8),
+                    MidiCcBinding(22, MidiCcTarget.SYNTH_CUTOFF_HZ, 100.0f, 4_000.0f),
+                    MidiCcBinding(23, MidiCcTarget.FX_ENABLE),
+                    MidiCcBinding(24, MidiCcTarget.FX_DELAY_ENABLE),
+                ),
+            ),
+        )
+        val result = MidiCcMapper.applyAll(
+            base,
+            listOf(20 to 127, 21 to 48, 22 to 127, 23 to 0, 24 to 127),
+        )
+        assertEquals(8, result.organ.drawbars[3])
+        assertEquals(3, result.organ.drawbars[8])
+        assertEquals(4_000.0f, result.synth.cutoffHz)
+        assertFalse(result.fx.enabled)
+        assertTrue(result.fx.delay.enabled)
+        assertTrue(PerformanceValidator.isValid(result))
+    }
+
+    @Test
+    fun mapMaintainsOneToOneBindingsAndRejectsExcessBindings() {
+        val map = MidiCcMap()
+            .withBinding(MidiCcBinding(7, MidiCcTarget.MASTER_GAIN_DB))
+            .withBinding(MidiCcBinding(74, MidiCcTarget.SYNTH_CUTOFF_HZ))
+        assertEquals(2, map.bindings.size)
+
+        val replaced = map.withBinding(
+            MidiCcBinding(7, MidiCcTarget.ORGAN_DRAWBAR_0, 0.0f, 8.0f),
+        )
+        assertEquals(2, replaced.bindings.size)
+        assertEquals(MidiCcTarget.ORGAN_DRAWBAR_0, replaced.bindingFor(7)?.target)
+        assertFailsWith<IllegalArgumentException> {
+            replaced.withBinding(MidiCcBinding(200, MidiCcTarget.FX_ENABLE))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            replaced.withBinding(MidiCcBinding(8, MidiCcTarget.FX_DRIVE, 2.0f, 1.0f))
+        }
+
+        val tooMany = MidiCcMap(
+            (0..MidiCcValidator.MAX_BINDINGS).map { controller ->
+                MidiCcBinding(
+                    controller = controller % 128,
+                    target = MidiCcTarget.entries[controller / 128 % MidiCcTarget.entries.size],
+                )
+            },
+        )
+        assertTrue(
+            MidiCcValidator.validate(tooMany).any { it.path.endsWith("bindings") },
+        )
+    }
+
+    @Test
+    fun duplicateTargetsAndNonFiniteRangesAreRejected() {
+        val duplicateTarget = MidiCcMap(
+            listOf(
+                MidiCcBinding(1, MidiCcTarget.SYNTH_CUTOFF_HZ),
+                MidiCcBinding(2, MidiCcTarget.SYNTH_CUTOFF_HZ),
+            ),
+        )
+        assertTrue(
+            MidiCcValidator.validate(duplicateTarget).any {
+                it.message.contains("synth.cutoffHz") && it.message.contains("more than once")
+            },
+        )
+        assertTrue(
+            MidiCcValidator.validate(
+                MidiCcBinding(1, MidiCcTarget.SYNTH_CUTOFF_HZ, Float.NaN, 1000.0f),
+            ).any { it.path.endsWith("range") },
+        )
+    }
+
+    @Test
+    fun feedbackGuardIgnoresMatchingEchoOnly() {
+        val performance = Performance(
+            midiCc = MidiCcMap(
+                listOf(MidiCcBinding(74, MidiCcTarget.SYNTH_CUTOFF_HZ)),
+            ),
+        )
+        val guard = MidiCcFeedbackGuard()
+        guard.markOutbound(74, 64)
+        assertFailsWith<IllegalArgumentException> { guard.markOutbound(128, 1) }
+        assertFailsWith<IllegalArgumentException> { guard.consumeInbound(74, 128) }
+
+        // The matching echo is consumed and leaves the performance unchanged.
+        assertEquals(performance, guard.apply(performance, 74, 64))
+        // A later real move is applied normally.
+        val moved = guard.apply(performance, 74, 127)
+        assertEquals(20_000.0f, moved.synth.cutoffHz)
+        assertTrue(MidiCcMapper.apply(performance, 74, 0).synth.cutoffHz < 21.0f)
     }
 }

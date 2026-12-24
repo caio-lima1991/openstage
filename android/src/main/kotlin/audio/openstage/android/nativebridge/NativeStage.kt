@@ -24,6 +24,14 @@ internal object NativeStage {
     external fun nativeGetXRunCount(handle: Long): Int
     external fun nativeGetSampleRate(handle: Long): Int
     external fun nativeGetFramesPerBurst(handle: Long): Int
+    external fun nativeSetBufferFrames(handle: Long, frames: Int): Int
+    external fun nativeGetBufferFrames(handle: Long): Int
+    external fun nativeGetCallbackCount(handle: Long): Long
+    external fun nativeGetLastCallbackUs(handle: Long): Long
+    external fun nativeGetMaxCallbackUs(handle: Long): Long
+    external fun nativeGetAudioApi(handle: Long): Int
+    external fun nativeGetSharingMode(handle: Long): Int
+    external fun nativeGetLastMidiCc(handle: Long): Long
     external fun nativePanic(handle: Long)
     external fun nativeAttachMidiDevice(
         handle: Long,

@@ -78,6 +78,10 @@ class PerformanceSerializationTest {
             bindings = listOf(
                 MidiCcBinding(controller = 7, target = MidiCcTarget.MASTER_GAIN_DB, minValue = -60.0f, maxValue = 6.0f),
                 MidiCcBinding(controller = 1, target = MidiCcTarget.FX_MOD_RATE_HZ, minValue = 0.5f, maxValue = 8.0f),
+                MidiCcBinding(controller = 20, target = MidiCcTarget.ORGAN_DRAWBAR_2, minValue = 0.0f, maxValue = 8.0f),
+                MidiCcBinding(controller = 74, target = MidiCcTarget.SYNTH_CUTOFF_HZ, minValue = 100.0f, maxValue = 12_000.0f),
+                MidiCcBinding(controller = 75, target = MidiCcTarget.FX_ENABLE, minValue = 0.0f, maxValue = 1.0f),
+                MidiCcBinding(controller = 76, target = MidiCcTarget.FX_DELAY_ENABLE, minValue = 0.0f, maxValue = 1.0f),
             ),
         ),
     )
@@ -140,6 +144,15 @@ class PerformanceSerializationTest {
         }
         val unchecked = PerformanceJson.decodeUnvalidated(invalid)
         assertEquals(" ", unchecked.name)
+    }
+
+    @Test
+    fun schemaOneJsonWithOptionalMidiCcRemainsCompatible() {
+        val json = """{"schemaVersion":1,"name":"Legacy","masterGainDb":-3.0,"piano":{"enabled":true,"volumeDb":-3.0,"transpose":0,"keyRangeLow":0,"keyRangeHigh":127,"sfzPath":null},"organ":{"enabled":false,"volumeDb":-3.0,"transpose":0,"keyRangeLow":0,"keyRangeHigh":127,"drawbars":[8,8,6,0,0,0,0,0,0],"percussionEnabled":false,"leslieSpeed":"SLOW"},"synth":{"enabled":false,"volumeDb":-3.0,"transpose":0,"keyRangeLow":0,"keyRangeHigh":127,"waveform":"SAW","cutoffHz":8000.0,"resonance":0.2,"attackMs":5.0,"releaseMs":120.0},"fx":{"enabled":true,"eq":{"enabled":true,"lowDb":0.0,"midDb":0.0,"highDb":0.0},"drive":{"enabled":true,"drive":0.0,"mix":1.0},"mod":{"enabled":false,"type":"CHORUS","rateHz":0.5,"depth":0.5,"mix":0.5},"delay":{"enabled":false,"timeMs":300.0,"feedback":0.3,"mix":0.25},"reverb":{"enabled":false,"roomSize":0.5,"decay":0.5,"mix":0.25}},"midiCc":{"bindings":[{"controller":7,"target":"PIANO_VOLUME_DB","minValue":-60.0,"maxValue":0.0,"enabled":true}]}}"""
+        val decoded = PerformanceJson.decode(json)
+        assertEquals(1, decoded.schemaVersion)
+        assertEquals(MidiCcTarget.PIANO_VOLUME_DB, decoded.midiCc.bindingFor(7)?.target)
+        assertEquals(decoded, PerformanceJson.decode(PerformanceJson.encode(decoded)))
     }
 
     @Test

@@ -43,6 +43,14 @@ class AndroidAudioEngine final : public oboe::AudioStreamDataCallback,
     int xrun_count() const;
     int sample_rate() const;
     int frames_per_burst() const;
+    int set_buffer_frames(uint32_t frames);
+    int buffer_frames() const;
+    uint64_t callback_count() const;
+    uint64_t last_callback_us() const;
+    uint64_t max_callback_us() const;
+    int audio_api() const;
+    int sharing_mode() const;
+    uint64_t last_midi_cc() const;
     void panic();
 
     int attach_midi(JNIEnv* env, int device_id, jobject midi_device,
@@ -66,7 +74,13 @@ class AndroidAudioEngine final : public oboe::AudioStreamDataCallback,
   private:
     std::shared_ptr<oboe::AudioStream> open_stream(oboe::AudioApi api,
                                                    oboe::SharingMode sharing);
+    int open_and_start_stream_locked();
     void reopen_after_error(oboe::AudioStream* failed_stream);
+    void stop_stream_locked();
+    void account_stream_xruns_locked() const;
+    void update_stream_telemetry(
+        const std::shared_ptr<oboe::AudioStream>& stream);
+    void reset_dsp_state();
     void clear_ingress();
 
     StageEngine* engine_{nullptr};
@@ -80,7 +94,15 @@ class AndroidAudioEngine final : public oboe::AudioStreamDataCallback,
     std::atomic<bool> running_{false};
     std::atomic<int32_t> actual_sample_rate_{0};
     std::atomic<int32_t> frames_per_burst_{0};
-    std::atomic<int32_t> xrun_base_{0};
+    std::atomic<int32_t> audio_api_{0};
+    std::atomic<int32_t> sharing_mode_{0};
+    std::atomic<uint32_t> requested_buffer_frames_{0};
+    mutable std::atomic<int32_t> xrun_count_{0};
+    mutable int32_t stream_xruns_accounted_{0};
+    std::atomic<uint64_t> callback_count_{0};
+    std::atomic<uint64_t> last_callback_us_{0};
+    std::atomic<uint64_t> max_callback_us_{0};
+    std::atomic<uint64_t> last_midi_cc_{0};
     std::atomic<bool> stream_error_{false};
 
     static constexpr size_t kMaxEventsPerCallback = 128;
