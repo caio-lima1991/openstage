@@ -1,5 +1,12 @@
 include(GNUInstallDirs)
 
+option(OPENSTAGE_BUILD_SHARED_CORE
+       "Build the shared openstage core library (libopenstage.so)" ON)
+if(OPENSTAGE_BUILD_TESTS AND NOT OPENSTAGE_BUILD_SHARED_CORE)
+    message(FATAL_ERROR
+        "OPENSTAGE_BUILD_TESTS requires OPENSTAGE_BUILD_SHARED_CORE")
+endif()
+
 # ---------------------------------------------------------------------------
 # sfizz dependency (core DSP library only)
 #
@@ -163,46 +170,48 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     )
 endif()
 
-add_library(openstage_core SHARED
-    src/engine.cpp
-    src/fx_rack.cpp
-    src/slot_organ.cpp
-    src/slot_piano.cpp
-    src/slot_synth.cpp
-)
-add_library(openstage::core ALIAS openstage_core)
+if(OPENSTAGE_BUILD_SHARED_CORE)
+    add_library(openstage_core SHARED
+        src/engine.cpp
+        src/fx_rack.cpp
+        src/slot_organ.cpp
+        src/slot_piano.cpp
+        src/slot_synth.cpp
+    )
+    add_library(openstage::core ALIAS openstage_core)
 
-target_compile_features(openstage_core PUBLIC cxx_std_20)
-target_include_directories(openstage_core
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_include_directories(openstage_core PRIVATE
-    "${OPENSTAGE_SETBFREE_DIR}/src"
-    "${OPENSTAGE_SETBFREE_DIR}/b_whirl"
-    "${OPENSTAGE_SETBFREE_DIR}/b_reverb"
-    "${OPENSTAGE_SETBFREE_DIR}/b_overdrive"
-)
-target_link_libraries(openstage_core PRIVATE
-    openstage_warnings
-    openstage_setbfree
-    ${OPENSTAGE_SFIZZ_TARGET}
-)
-if(OPENSTAGE_ENABLE_SANITIZERS)
-    target_link_libraries(openstage_core PRIVATE openstage_sanitizers)
-endif()
+    target_compile_features(openstage_core PUBLIC cxx_std_20)
+    target_include_directories(openstage_core
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+    target_include_directories(openstage_core PRIVATE
+        "${OPENSTAGE_SETBFREE_DIR}/src"
+        "${OPENSTAGE_SETBFREE_DIR}/b_whirl"
+        "${OPENSTAGE_SETBFREE_DIR}/b_reverb"
+        "${OPENSTAGE_SETBFREE_DIR}/b_overdrive"
+    )
+    target_link_libraries(openstage_core PRIVATE
+        openstage_warnings
+        openstage_setbfree
+        ${OPENSTAGE_SFIZZ_TARGET}
+    )
+    if(OPENSTAGE_ENABLE_SANITIZERS)
+        target_link_libraries(openstage_core PRIVATE openstage_sanitizers)
+    endif()
 
-set_target_properties(openstage_core PROPERTIES
-    CXX_VISIBILITY_PRESET hidden
-    VISIBILITY_INLINES_HIDDEN YES
-    VERSION ${PROJECT_VERSION}
-    SOVERSION 0
-    OUTPUT_NAME openstage
-)
+    set_target_properties(openstage_core PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN YES
+        VERSION ${PROJECT_VERSION}
+        SOVERSION 0
+        OUTPUT_NAME openstage
+    )
 
-if(MSVC)
-    target_compile_definitions(openstage_core PRIVATE OPENSTAGE_BUILD_SHARED)
+    if(MSVC)
+        target_compile_definitions(openstage_core PRIVATE OPENSTAGE_BUILD_SHARED)
+    endif()
 endif()
 
 # Static core for embedding into self-contained plugin bundles (LV2, VST3, ...).
@@ -242,19 +251,23 @@ set_target_properties(openstage_core_static PROPERTIES
     VISIBILITY_INLINES_HIDDEN YES
 )
 
-install(TARGETS openstage_core
-    EXPORT openstageTargets
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
+if(OPENSTAGE_BUILD_SHARED_CORE)
+    install(TARGETS openstage_core
+        EXPORT openstageTargets
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    )
+endif()
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(EXPORT openstageTargets
-    FILE openstageTargets.cmake
-    NAMESPACE openstage::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openstage
-)
+if(OPENSTAGE_BUILD_SHARED_CORE)
+    install(EXPORT openstageTargets
+        FILE openstageTargets.cmake
+        NAMESPACE openstage::
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openstage
+    )
+endif()
 
 if(OPENSTAGE_BUILD_TESTS)
     find_package(Threads REQUIRED)

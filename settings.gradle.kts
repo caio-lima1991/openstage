@@ -18,3 +18,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "openstage"
 include(":shared")
+include(":android")

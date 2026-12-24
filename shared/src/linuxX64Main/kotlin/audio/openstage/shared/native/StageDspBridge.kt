@@ -88,75 +88,8 @@ object StageDspBridge {
     }
 
     /** Produces the complete ordered list of stage_set_param calls for [performance]. */
-    fun parameterCalls(performance: Performance): List<Pair<UInt, Float>> {
-        PerformanceValidator.requireValid(performance)
-        val calls = mutableListOf<Pair<UInt, Float>>()
-        fun add(id: UInt, value: Float) {
-            calls += id to value
-        }
-
-        add(STAGE_PARAM_MASTER_GAIN, dbToLinearGain(performance.masterGainDb))
-
-        // Piano slot uses the generic slot parameter block.
-        val piano = performance.piano
-        add(STAGE_PARAM_SLOT_ENABLE_PIANO, boolValue(piano.enabled))
-        add(STAGE_PARAM_SLOT_VOLUME_PIANO, dbToLinearGain(piano.volumeDb))
-        add(STAGE_PARAM_SLOT_TRANSPOSE_PIANO, piano.transpose.toFloat())
-        add(STAGE_PARAM_SLOT_KEY_LOW_PIANO, piano.keyRangeLow.toFloat())
-        add(STAGE_PARAM_SLOT_KEY_HIGH_PIANO, piano.keyRangeHigh.toFloat())
-
-        // Organ slot uses the dedicated setBfree parameter block.
-        val organ = performance.organ
-        add(STAGE_PARAM_ORGAN_ENABLE, boolValue(organ.enabled))
-        add(STAGE_PARAM_ORGAN_VOLUME_DB, organ.volumeDb)
-        add(STAGE_PARAM_ORGAN_TRANSPOSE, organ.transpose.toFloat())
-        add(STAGE_PARAM_ORGAN_KEY_LOW, organ.keyRangeLow.toFloat())
-        add(STAGE_PARAM_ORGAN_KEY_HIGH, organ.keyRangeHigh.toFloat())
-        organ.drawbars.forEachIndexed { index, level ->
-            add(STAGE_PARAM_ORGAN_DRAWBAR_BASE + index.toUInt(), level.toFloat())
-        }
-        add(STAGE_PARAM_ORGAN_PERCUSSION, boolValue(organ.percussionEnabled))
-        add(STAGE_PARAM_ORGAN_LESLIE_SPEED, leslieSpeedValue(organ.leslieSpeed))
-
-        // Synth slot uses the dedicated subtractive synth parameter block.
-        val synth = performance.synth
-        add(STAGE_PARAM_SYNTH_ENABLE, boolValue(synth.enabled))
-        add(STAGE_PARAM_SYNTH_VOLUME_DB, synth.volumeDb)
-        add(STAGE_PARAM_SYNTH_TRANSPOSE, synth.transpose.toFloat())
-        add(STAGE_PARAM_SYNTH_KEY_LOW, synth.keyRangeLow.toFloat())
-        add(STAGE_PARAM_SYNTH_KEY_HIGH, synth.keyRangeHigh.toFloat())
-        add(STAGE_PARAM_SYNTH_WAVEFORM, waveformValue(synth.waveform))
-        add(STAGE_PARAM_SYNTH_CUTOFF_HZ, synth.cutoffHz)
-        add(STAGE_PARAM_SYNTH_RESONANCE, synth.resonance)
-        add(STAGE_PARAM_SYNTH_ATTACK_MS, synth.attackMs)
-        add(STAGE_PARAM_SYNTH_RELEASE_MS, synth.releaseMs)
-
-        // Global FX rack.
-        val fx = performance.fx
-        add(STAGE_PARAM_FX_ENABLE, boolValue(fx.enabled))
-        add(STAGE_PARAM_FX_EQ_ENABLE, boolValue(fx.eq.enabled))
-        add(STAGE_PARAM_FX_EQ_LOW_DB, fx.eq.lowDb)
-        add(STAGE_PARAM_FX_EQ_MID_DB, fx.eq.midDb)
-        add(STAGE_PARAM_FX_EQ_HIGH_DB, fx.eq.highDb)
-        add(STAGE_PARAM_FX_DRIVE_ENABLE, boolValue(fx.drive.enabled))
-        add(STAGE_PARAM_FX_DRIVE, fx.drive.drive)
-        add(STAGE_PARAM_FX_DRIVE_MIX, fx.drive.mix)
-        add(STAGE_PARAM_FX_MOD_ENABLE, boolValue(fx.mod.enabled))
-        add(STAGE_PARAM_FX_MOD_TYPE, fxModTypeValue(fx.mod.type))
-        add(STAGE_PARAM_FX_MOD_RATE_HZ, fx.mod.rateHz)
-        add(STAGE_PARAM_FX_MOD_DEPTH, fx.mod.depth)
-        add(STAGE_PARAM_FX_CHORUS_MIX, fx.mod.mix)
-        add(STAGE_PARAM_FX_DELAY_ENABLE, boolValue(fx.delay.enabled))
-        add(STAGE_PARAM_FX_DELAY_TIME_MS, fx.delay.timeMs)
-        add(STAGE_PARAM_FX_DELAY_FEEDBACK, fx.delay.feedback)
-        add(STAGE_PARAM_FX_DELAY_MIX, fx.delay.mix)
-        add(STAGE_PARAM_FX_REVERB_ENABLE, boolValue(fx.reverb.enabled))
-        add(STAGE_PARAM_FX_REVERB_ROOM_SIZE, fx.reverb.roomSize)
-        add(STAGE_PARAM_FX_REVERB_DECAY, fx.reverb.decay)
-        add(STAGE_PARAM_FX_REVERB_MIX, fx.reverb.mix)
-
-        return calls
-    }
+    fun parameterCalls(performance: Performance): List<Pair<UInt, Float>> =
+        StageParamMapper.parameterCalls(performance)
 
     /**
      * Validates [performance] and enqueues every configuration call through

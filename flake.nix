@@ -29,6 +29,12 @@
         let
           # Android build tools are x86_64 Linux binaries. Other systems still
           # get the C++/Kotlin/Native environment without an Android target.
+          #
+          # Keep the NDK version in sync with `ndkVersion` in
+          # android/build.gradle.kts and the CMake version with
+          # `externalNativeBuild.cmake.version`.
+          androidNdkVersion = "27.3.13750724";
+          androidCmakeVersion = "3.22.1";
           androidSdk =
             if pkgs.stdenv.hostPlatform.isx86_64 && pkgs.stdenv.hostPlatform.isLinux then
               (pkgs.androidenv.composeAndroidPackages {
@@ -36,9 +42,11 @@
                 buildToolsVersions = [ "35.0.0" ];
                 includeEmulator = false;
                 includeSystemImages = false;
-                includeNDK = false;
+                includeNDK = true;
+                ndkVersions = [ androidNdkVersion ];
                 includeSources = false;
-                includeCmake = false;
+                includeCmake = true;
+                cmakeVersions = [ androidCmakeVersion ];
               }).androidsdk
             else
               null;
@@ -78,12 +86,16 @@
               echo "  java:     $(java -version 2>&1 | head -n 1)"
               echo "  gradle:   $(gradle --version | grep Gradle | head -n 1)"
               echo "  android:  ''${ANDROID_HOME:-not configured}"
+              echo "  ndk:      ''${ANDROID_NDK_HOME:-not configured}"
               echo "  build:    cmake -B build -G Ninja -DOPENSTAGE_ENABLE_SANITIZERS=ON"
               echo "  kotlin:   ./gradlew :shared:allTests"
+              echo "  android:  ./gradlew :android:assembleDebug"
             '';
           } // lib.optionalAttrs (androidSdk != null) {
             ANDROID_HOME = "${androidSdk}/libexec/android-sdk";
             ANDROID_SDK_ROOT = "${androidSdk}/libexec/android-sdk";
+            ANDROID_NDK_HOME = "${androidSdk}/libexec/android-sdk/ndk/${androidNdkVersion}";
+            ANDROID_NDK_ROOT = "${androidSdk}/libexec/android-sdk/ndk/${androidNdkVersion}";
           });
         });
 
