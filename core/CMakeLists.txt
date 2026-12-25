@@ -81,9 +81,25 @@ if(NOT OPENSTAGE_SFIZZ_TARGET)
     # openstage itself uses C++20 via target_compile_features, so compile
     # only the fetched third-party tree at C++17. Its bundled st_audiofile
     # also needs POSIX extensions (ftello/fileno) in strict C mode.
+    #
+    # sfizz's cmake/SfizzConfig.cmake does
+    #   set(CMAKE_CXX_STANDARD 14 CACHE STRING "C++ standard to be used")
+    # which creates a cache entry and, under CMake 3.20's CMP0126 OLD
+    # behavior, discards the normal CMAKE_CXX_STANDARD=17 set here. That
+    # compiles sfizz as C++14 and breaks C++17 hex float literals such as
+    # 0x1.fffffep-1 in Voice.cpp with GCC. Pre-seed the cache entry so
+    # sfizz's unforced set(CACHE) keeps 17, then restore the previous cache
+    # state after configuring sfizz.
     set(_openstage_cxx_standard "${CMAKE_CXX_STANDARD}")
     set(_openstage_c_extensions "${CMAKE_C_EXTENSIONS}")
     set(_openstage_cxx_flags "${CMAKE_CXX_FLAGS}")
+    if(DEFINED CACHE{CMAKE_CXX_STANDARD})
+        set(_openstage_cxx_standard_was_cached TRUE)
+        set(_openstage_cached_cxx_standard "$CACHE{CMAKE_CXX_STANDARD}")
+    else()
+        set(_openstage_cxx_standard_was_cached FALSE)
+    endif()
+    set(CMAKE_CXX_STANDARD 17 CACHE STRING "C++ standard to be used" FORCE)
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_C_EXTENSIONS ON)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -93,6 +109,12 @@ if(NOT OPENSTAGE_SFIZZ_TARGET)
             " -Wno-missing-template-arg-list-after-template-kw")
     endif()
     FetchContent_MakeAvailable(sfizz)
+    if(_openstage_cxx_standard_was_cached)
+        set(CMAKE_CXX_STANDARD "${_openstage_cached_cxx_standard}"
+            CACHE STRING "C++ standard to be used" FORCE)
+    else()
+        unset(CMAKE_CXX_STANDARD CACHE)
+    endif()
     set(CMAKE_CXX_STANDARD "${_openstage_cxx_standard}")
     set(CMAKE_C_EXTENSIONS "${_openstage_c_extensions}")
     set(CMAKE_CXX_FLAGS "${_openstage_cxx_flags}")
