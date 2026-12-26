@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <style name="Theme.OpenStage" parent="android:Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">@color/openstage_orange</item>
+        <item name="android:statusBarColor">@color/openstage_background</item>
+        <item name="android:navigationBarColor">@color/openstage_background</item>
+        <item name="android:windowBackground">@color/openstage_background</item>
+        <item name="android:windowSplashScreenBackground">@color/openstage_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

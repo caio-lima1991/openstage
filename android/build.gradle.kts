@@ -2,6 +2,8 @@
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
+val openstageVersionName = "0.1.0"
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -19,7 +21,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = openstageVersionName
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -29,6 +31,7 @@ android {
             cmake {
                 arguments += listOf(
                     "-DANDROID_STL=c++_shared",
+                    "-DCMAKE_BUILD_TYPE=Release",
                     "-DOPENSTAGE_BUILD_TESTS=OFF",
                     "-DOPENSTAGE_BUILD_LV2=OFF",
                     "-DOPENSTAGE_FORCE_FETCH_SFIZZ=ON",
@@ -47,7 +50,7 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
+        buildConfig = false
     }
 
     compileOptions {
@@ -63,7 +66,29 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            isJniDebuggable = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Keep only the native symbol table (no full DWARF debug info)
+            // so release crash reports remain symbolizable without shipping
+            // debug artifacts.
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
+        }
+    }
+
+    // Stable release artifact name: openstage-<version>.apk
+    applicationVariants.configureEach {
+        outputs.forEach { output ->
+            if (output is com.android.build.gradle.api.ApkVariantOutput) {
+                output.outputFileName = "openstage-${openstageVersionName}.apk"
+            }
         }
     }
 
@@ -75,6 +100,14 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+// OpenStage ships a single production build: disable the debug variant so no
+// debug-only tasks (assembleDebug, testDebugUnitTest, ...) exist for :android.
+androidComponents {
+    beforeVariants(selector().withBuildType("debug")) {
+        it.enable = false
     }
 }
 
@@ -92,8 +125,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-
-    debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))

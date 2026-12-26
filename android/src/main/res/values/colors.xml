@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <color name="openstage_background">#13161B</color>
+    <color name="openstage_orange">#FF8A1C</color>
+    <color name="ic_launcher_background">#13161B</color>
+</resources>

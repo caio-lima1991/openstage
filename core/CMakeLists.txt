@@ -7,6 +7,22 @@ if(OPENSTAGE_BUILD_TESTS AND NOT OPENSTAGE_BUILD_SHARED_CORE)
         "OPENSTAGE_BUILD_TESTS requires OPENSTAGE_BUILD_SHARED_CORE")
 endif()
 
+# Optimization flags for OpenStage's own targets on optimized single-config
+# builds (Release/RelWithDebInfo). Do not use -ffast-math: the core relies on
+# std::isfinite() to sanitize NaN/Inf.
+function(openstage_enable_release_optimizations target)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" OR
+       CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE
+            $<$<CONFIG:Release,RelWithDebInfo>:-O3>
+            $<$<CONFIG:Release,RelWithDebInfo>:-fno-math-errno>
+            $<$<CONFIG:Release,RelWithDebInfo>:-fno-trapping-math>
+            $<$<CONFIG:Release,RelWithDebInfo>:-ffp-contract=fast>
+            $<$<CONFIG:Release,RelWithDebInfo>:-fomit-frame-pointer>
+        )
+    endif()
+endfunction()
+
 # ---------------------------------------------------------------------------
 # sfizz dependency (core DSP library only)
 #
@@ -175,6 +191,7 @@ set_target_properties(openstage_setbfree PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     C_VISIBILITY_PRESET hidden
 )
+openstage_enable_release_optimizations(openstage_setbfree)
 target_include_directories(openstage_setbfree PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${OPENSTAGE_SETBFREE_DIR}/src"
@@ -234,6 +251,7 @@ if(OPENSTAGE_BUILD_SHARED_CORE)
     if(MSVC)
         target_compile_definitions(openstage_core PRIVATE OPENSTAGE_BUILD_SHARED)
     endif()
+    openstage_enable_release_optimizations(openstage_core)
 endif()
 
 # Static core for embedding into self-contained plugin bundles (LV2, VST3, ...).
@@ -272,6 +290,7 @@ set_target_properties(openstage_core_static PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN YES
 )
+openstage_enable_release_optimizations(openstage_core_static)
 
 if(OPENSTAGE_BUILD_SHARED_CORE)
     install(TARGETS openstage_core

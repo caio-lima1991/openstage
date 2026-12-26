@@ -5,6 +5,7 @@ package audio.openstage.android.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,11 +53,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import audio.openstage.android.R
 import audio.openstage.android.StageUiState
 import audio.openstage.android.StageViewModel
 import audio.openstage.android.audio.AudioBufferFrames
@@ -197,6 +200,13 @@ private fun StatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_openstage_logo),
+                    contentDescription = "OpenStage",
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                )
                 val midiText = when {
                     !state.midi.permissionGranted -> "MIDI: permissão Bluetooth negada"
                     state.midi.devices.isNotEmpty() -> "MIDI: " + state.midi.devices.joinToString(", ") {
@@ -1350,9 +1360,9 @@ private fun IntParamSlider(
 }
 
 private fun slotColor(slot: SlotId): Color = when (slot) {
-    SlotId.PIANO -> Color(0xFFFFB454)
-    SlotId.ORGAN -> Color(0xFF7FD3FF)
-    SlotId.SYNTH -> Color(0xFF9BE3A8)
+    SlotId.PIANO -> Color(0xFFFF8A1C)
+    SlotId.ORGAN -> Color(0xFFFFB454)
+    SlotId.SYNTH -> Color(0xFFE8EDF2)
 }
 
 private fun SynthWaveform.displayName(): String = when (this) {

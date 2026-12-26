@@ -62,6 +62,20 @@ target_compile_options(openstage_jni PRIVATE
     -Wpedantic
 )
 
+# Release optimization flags for the JNI target (GCC/Clang, not MSVC).
+# Do not use -ffast-math: the core relies on std::isfinite() to sanitize
+# NaN/Inf.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" OR
+   CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(openstage_jni PRIVATE
+        $<$<CONFIG:Release,RelWithDebInfo>:-O3>
+        $<$<CONFIG:Release,RelWithDebInfo>:-fno-math-errno>
+        $<$<CONFIG:Release,RelWithDebInfo>:-fno-trapping-math>
+        $<$<CONFIG:Release,RelWithDebInfo>:-ffp-contract=fast>
+        $<$<CONFIG:Release,RelWithDebInfo>:-fomit-frame-pointer>
+    )
+endif()
+
 target_link_libraries(openstage_jni PRIVATE
     openstage::core_static
     oboe
