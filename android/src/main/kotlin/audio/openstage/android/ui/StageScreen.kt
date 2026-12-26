@@ -1360,6 +1360,7 @@ private fun SynthWaveform.displayName(): String = when (this) {
     SynthWaveform.SAW -> "Saw"
     SynthWaveform.SQUARE -> "Square"
     SynthWaveform.TRIANGLE -> "Triangle"
+    SynthWaveform.PULSE -> "Pulse"
 }
 
 private fun FxModType.displayName(): String = when (this) {

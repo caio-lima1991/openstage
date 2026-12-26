@@ -399,7 +399,7 @@ void test_synth_waveforms_and_volume() {
     (void)render_blocks(engine, 24);
 
     float previous_rms = 0.0f;
-    for (int waveform = 0; waveform <= 3; ++waveform) {
+    for (int waveform = 0; waveform <= STAGE_SYNTH_WAVE_PULSE; ++waveform) {
         set_param(engine, STAGE_PARAM_SYNTH_WAVEFORM,
                   static_cast<float>(waveform));
         set_param(engine, STAGE_PARAM_SYNTH_ATTACK_MS, 0.0f);
@@ -746,13 +746,13 @@ void test_three_slot_layer_and_parameter_ids() {
         CHECK(stage_set_param(engine, id, value));
     }
     for (uint32_t id = STAGE_PARAM_SYNTH_ENABLE;
-         id <= STAGE_PARAM_SYNTH_RELEASE_MS; ++id) {
+         id <= STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH; ++id) {
         const float value = (id == STAGE_PARAM_SYNTH_ENABLE) ? 1.0f : 0.0f;
         CHECK(stage_set_param(engine, id, value));
     }
     CHECK(!stage_set_param(engine, STAGE_PARAM_COUNT, 0.0f));
     CHECK(!stage_set_param(engine, STAGE_PARAM_ORGAN_LESLIE_SPEED + 1, 0.0f));
-    CHECK(!stage_set_param(engine, STAGE_PARAM_SYNTH_RELEASE_MS + 1, 0.0f));
+    CHECK(!stage_set_param(engine, STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH + 1, 0.0f));
 
     // Restore playable settings for all three slots (piano uses fallback).
     set_param(engine, STAGE_PARAM_SLOT_ENABLE_PIANO, 1.0f);
@@ -819,6 +819,346 @@ void test_three_slot_layer_and_parameter_ids() {
     stage_destroy(engine);
 }
 
+void test_synth_osc2_unison_and_smoothing() {
+    StageEngine* engine = stage_create(kSampleRate, kBlockSize);
+    CHECK(engine != nullptr);
+    configure_synth_only(engine);
+    set_param(engine, STAGE_PARAM_SYNTH_WAVEFORM,
+              static_cast<float>(STAGE_SYNTH_WAVE_SINE));
+    set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 20000.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 0.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_ATTACK_MS, 0.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_RELEASE_MS, 0.0f);
+    (void)render_blocks(engine, 16);
+
+    auto capture = [&](std::vector<float>* left, std::vector<float>* right) {
+        stage_reset(engine);
+        (void)render_blocks(engine, 2);
+        push_midi(engine, 0, 0x90u, 60, 100);
+        const AudioStats stats = render_blocks(engine, 8, left, right);
+        push_midi(engine, 0, 0x80u, 60, 0);
+        (void)render_blocks(engine, 2);
+        return stats;
+    };
+
+    // Osc 2 waveform selection and mix are live and deterministic.
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_MIX, 0.0f);
+    std::vector<float> base_left;
+    std::vector<float> base_right;
+    const AudioStats base = capture(&base_left, &base_right);
+    CHECK(base.finite);
+    CHECK(base.peak > 1.0e-3f);
+    CHECK(rms_difference(base_left, base_right) < 1.0e-7f);
+
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_MIX, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_SEMITONES, 7.0f);
+    float previous_rms = 0.0f;
+    for (int waveform = 0; waveform <= STAGE_SYNTH_WAVE_PULSE; ++waveform) {
+        set_param(engine, STAGE_PARAM_SYNTH_OSC2_WAVEFORM,
+                  static_cast<float>(waveform));
+        std::vector<float> left;
+        std::vector<float> right;
+        const AudioStats stats = capture(&left, &right);
+        CHECK(stats.finite);
+        CHECK(stats.peak > 1.0e-3f);
+        if (waveform > 0) {
+            CHECK(std::fabs(stats.rms - previous_rms) > 1.0e-5f);
+        }
+        previous_rms = stats.rms;
+        CHECK(rms_difference(base_left, left) > 1.0e-3f);
+    }
+
+    // Unison spreads voices across stereo and detunes them.
+    set_param(engine, STAGE_PARAM_SYNTH_WAVEFORM,
+              static_cast<float>(STAGE_SYNTH_WAVE_SAW));
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_MIX, 0.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_VOICES, 3.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_DETUNE, 0.8f);
+    std::vector<float> wide_left;
+    std::vector<float> wide_right;
+    const AudioStats wide = capture(&wide_left, &wide_right);
+    CHECK(wide.finite);
+    CHECK(wide.peak > 1.0e-3f);
+    CHECK(rms_difference(wide_left, wide_right) > 1.0e-4f);
+
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_VOICES, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_DETUNE, 0.0f);
+    std::vector<float> mono_left;
+    std::vector<float> mono_right;
+    const AudioStats mono = capture(&mono_left, &mono_right);
+    CHECK(mono.finite);
+    CHECK(rms_difference(mono_left, mono_right) < 1.0e-7f);
+
+    // Smoothed continuous changes while a note is held stay finite and
+    // bounded (no zipper step / resonance blow-up).
+    stage_reset(engine);
+    (void)render_blocks(engine, 2);
+    push_midi(engine, 0, 0x90u, 60, 110);
+    (void)render_blocks(engine, 4);
+    set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 180.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_MIX, 0.9f);
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_SEMITONES, -17.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_DETUNE, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_DRIVE, 1.0f);
+    const AudioStats swept = render_blocks(engine, 16);
+    CHECK(swept.finite);
+    CHECK(swept.peak <= 1.0f + 1.0e-4f);
+    push_midi(engine, 0, 0x80u, 60, 0);
+
+    stage_destroy(engine);
+}
+
+void test_synth_filter_stability_high_resonance_and_drive() {
+    StageEngine* engine = stage_create(kSampleRate, kBlockSize);
+    CHECK(engine != nullptr);
+    configure_synth_only(engine);
+    set_param(engine, STAGE_PARAM_SYNTH_WAVEFORM,
+              static_cast<float>(STAGE_SYNTH_WAVE_SAW));
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_WAVEFORM,
+              static_cast<float>(STAGE_SYNTH_WAVE_SQUARE));
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_MIX, 0.8f);
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_SEMITONES, -12.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_DRIVE, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_ATTACK_MS, 0.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_RELEASE_MS, 0.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_FILTER_ENV_AMOUNT, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_FILTER_ENV_ATTACK_MS, 0.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_FILTER_ENV_DECAY_MS, 30.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_FILTER_ENV_SUSTAIN, 0.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_FILTER_ENV_RELEASE_MS, 10.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_VOICES, 4.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_DETUNE, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_VELOCITY_SENS, 1.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_LFO_RATE_HZ, 20.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_LFO_PITCH_SEMITONES, 12.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH, 1.0f);
+    (void)render_blocks(engine, 16);
+
+    for (int note = 36; note <= 84; note += 6) {
+        push_midi(engine, 0, 0x90u, static_cast<uint8_t>(note), 127);
+    }
+    const float cutoffs[] = {20.0f, 120.0f, 800.0f, 4000.0f, 20000.0f};
+    for (float cutoff : cutoffs) {
+        set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, cutoff);
+        set_param(engine, STAGE_PARAM_SYNTH_RESONANCE,
+                  cutoff < 100.0f ? 1.0f : 0.985f);
+        const AudioStats stats = render_blocks(engine, 32);
+        CHECK(stats.finite);
+        CHECK(stats.peak <= 1.0f + 1.0e-4f);
+        CHECK(stats.rms < 2.0f);
+    }
+    stage_reset(engine);
+    const AudioStats reset_stats = render_blocks(engine, 4);
+    CHECK(reset_stats.finite);
+    CHECK(reset_stats.peak < 1.0e-6f);
+
+    stage_destroy(engine);
+}
+
+void test_synth_velocity_envelope_and_lfo() {
+    auto render_scenario = [&](auto&& configure,
+                               std::vector<float>& left_out,
+                               std::vector<float>& right_out,
+                               int blocks) {
+        StageEngine* engine = stage_create(kSampleRate, kBlockSize);
+        CHECK(engine != nullptr);
+        configure_synth_only(engine);
+        set_param(engine, STAGE_PARAM_SYNTH_WAVEFORM,
+                  static_cast<float>(STAGE_SYNTH_WAVE_SAW));
+        set_param(engine, STAGE_PARAM_SYNTH_ATTACK_MS, 0.0f);
+        set_param(engine, STAGE_PARAM_SYNTH_RELEASE_MS, 5.0f);
+        configure(engine);
+        (void)render_blocks(engine, 24);
+        push_midi(engine, 0, 0x90u, 60, 100);
+        const AudioStats stats =
+            render_blocks(engine, blocks, &left_out, &right_out);
+        CHECK(stats.finite);
+        push_midi(engine, 0, 0x80u, 60, 0);
+        (void)render_blocks(engine, 8);
+        stage_destroy(engine);
+        return stats;
+    };
+
+    // Velocity sensitivity shapes both level and filter cutoff.
+    auto render_velocity = [&](float sensitivity, uint8_t velocity) {
+        StageEngine* engine = stage_create(kSampleRate, kBlockSize);
+        CHECK(engine != nullptr);
+        configure_synth_only(engine);
+        set_param(engine, STAGE_PARAM_SYNTH_WAVEFORM,
+                  static_cast<float>(STAGE_SYNTH_WAVE_SAW));
+        set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 1800.0f);
+        set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 0.1f);
+        set_param(engine, STAGE_PARAM_SYNTH_ATTACK_MS, 0.0f);
+        set_param(engine, STAGE_PARAM_SYNTH_RELEASE_MS, 5.0f);
+        set_param(engine, STAGE_PARAM_SYNTH_VELOCITY_SENS, sensitivity);
+        (void)render_blocks(engine, 24);
+        push_midi(engine, 0, 0x90u, 60, velocity);
+        const AudioStats stats = render_blocks(engine, 8);
+        CHECK(stats.finite);
+        stage_destroy(engine);
+        return stats;
+    };
+    const AudioStats insensitive = render_velocity(0.0f, 30);
+    const AudioStats soft = render_velocity(1.0f, 30);
+    const AudioStats loud = render_velocity(1.0f, 120);
+    CHECK(loud.rms > soft.rms * 1.5f);
+    CHECK(soft.rms < insensitive.rms * 0.8f);
+    CHECK(loud.rms > insensitive.rms * 0.8f);
+
+    // Dedicated filter envelope: bright attack decays to a dark sustain.
+    StageEngine* env_engine = stage_create(kSampleRate, kBlockSize);
+    CHECK(env_engine != nullptr);
+    configure_synth_only(env_engine);
+    set_param(env_engine, STAGE_PARAM_SYNTH_WAVEFORM,
+              static_cast<float>(STAGE_SYNTH_WAVE_SAW));
+    set_param(env_engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 250.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_RESONANCE, 0.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_ATTACK_MS, 0.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_RELEASE_MS, 5.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_VELOCITY_SENS, 0.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_FILTER_ENV_AMOUNT, 1.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_FILTER_ENV_ATTACK_MS, 0.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_FILTER_ENV_DECAY_MS, 80.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_FILTER_ENV_SUSTAIN, 0.0f);
+    set_param(env_engine, STAGE_PARAM_SYNTH_FILTER_ENV_RELEASE_MS, 20.0f);
+    (void)render_blocks(env_engine, 16);
+    push_midi(env_engine, 0, 0x90u, 60, 100);
+    const AudioStats early = render_blocks(env_engine, 2);
+    (void)render_blocks(env_engine, 120);
+    const AudioStats late = render_blocks(env_engine, 4);
+    CHECK(early.finite && late.finite);
+    CHECK(early.rms > late.rms * 1.5f);
+    push_midi(env_engine, 0, 0x80u, 60, 0);
+    (void)render_blocks(env_engine, 8);
+    stage_destroy(env_engine);
+
+    // LFO pitch vibrato and cutoff modulation audibly change the output.
+    std::vector<float> base_left;
+    std::vector<float> base_right;
+    (void)render_scenario(
+        [&](StageEngine* engine) {
+            set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 6000.0f);
+            set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 0.1f);
+            set_param(engine, STAGE_PARAM_SYNTH_VELOCITY_SENS, 0.0f);
+        },
+        base_left, base_right, 8);
+
+    std::vector<float> vibrato_left;
+    std::vector<float> vibrato_right;
+    (void)render_scenario(
+        [&](StageEngine* engine) {
+            set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 6000.0f);
+            set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 0.1f);
+            set_param(engine, STAGE_PARAM_SYNTH_VELOCITY_SENS, 0.0f);
+            set_param(engine, STAGE_PARAM_SYNTH_LFO_RATE_HZ, 6.0f);
+            set_param(engine, STAGE_PARAM_SYNTH_LFO_PITCH_SEMITONES, 2.0f);
+        },
+        vibrato_left, vibrato_right, 8);
+    CHECK(rms_difference(base_left, vibrato_left) > 1.0e-3f);
+
+    std::vector<float> lfo_cutoff_left;
+    std::vector<float> lfo_cutoff_right;
+    (void)render_scenario(
+        [&](StageEngine* engine) {
+            set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 1200.0f);
+            set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 0.2f);
+            set_param(engine, STAGE_PARAM_SYNTH_VELOCITY_SENS, 0.0f);
+            set_param(engine, STAGE_PARAM_SYNTH_LFO_RATE_HZ, 5.0f);
+            set_param(engine, STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH, 0.8f);
+        },
+        lfo_cutoff_left, lfo_cutoff_right, 8);
+
+    std::vector<float> no_lfo_cutoff_left;
+    std::vector<float> no_lfo_cutoff_right;
+    (void)render_scenario(
+        [&](StageEngine* engine) {
+            set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 1200.0f);
+            set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 0.2f);
+            set_param(engine, STAGE_PARAM_SYNTH_VELOCITY_SENS, 0.0f);
+        },
+        no_lfo_cutoff_left, no_lfo_cutoff_right, 8);
+    CHECK(rms_difference(no_lfo_cutoff_left, lfo_cutoff_left) > 1.0e-3f);
+}
+
+void test_synth_reset_and_panic_clean_state() {
+    StageEngine* engine = stage_create(kSampleRate, kBlockSize);
+    CHECK(engine != nullptr);
+    configure_synth_only(engine);
+    set_param(engine, STAGE_PARAM_SYNTH_WAVEFORM,
+              static_cast<float>(STAGE_SYNTH_WAVE_SAW));
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_WAVEFORM,
+              static_cast<float>(STAGE_SYNTH_WAVE_SQUARE));
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_MIX, 0.45f);
+    set_param(engine, STAGE_PARAM_SYNTH_OSC2_SEMITONES, 7.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_VOICES, 3.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_UNISON_DETUNE, 0.8f);
+    set_param(engine, STAGE_PARAM_SYNTH_CUTOFF_HZ, 3200.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_RESONANCE, 0.8f);
+    set_param(engine, STAGE_PARAM_SYNTH_DRIVE, 0.7f);
+    set_param(engine, STAGE_PARAM_SYNTH_ATTACK_MS, 0.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_RELEASE_MS, 15.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_FILTER_ENV_AMOUNT, 0.8f);
+    set_param(engine, STAGE_PARAM_SYNTH_FILTER_ENV_DECAY_MS, 120.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_FILTER_ENV_SUSTAIN, 0.2f);
+    set_param(engine, STAGE_PARAM_SYNTH_LFO_RATE_HZ, 7.0f);
+    set_param(engine, STAGE_PARAM_SYNTH_LFO_PITCH_SEMITONES, 1.5f);
+    set_param(engine, STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH, 0.5f);
+    (void)render_blocks(engine, 24);
+
+    auto capture_fresh_note = [&](std::vector<float>& left,
+                                  std::vector<float>& right) {
+        stage_reset(engine);
+        (void)render_blocks(engine, 2);
+        push_midi(engine, 0, 0x90u, 60, 100);
+        const AudioStats stats = render_blocks(engine, 8, &left, &right);
+        CHECK(stats.finite);
+        CHECK(stats.peak > 1.0e-3f);
+        return stats;
+    };
+
+    std::vector<float> first_left;
+    std::vector<float> first_right;
+    const AudioStats first = capture_fresh_note(first_left, first_right);
+    CHECK(first.finite);
+    push_midi(engine, 0, 0x80u, 60, 0);
+    (void)render_blocks(engine, 4);
+
+    // A held chord with long tails is cleared immediately by stage_reset().
+    set_param(engine, STAGE_PARAM_SYNTH_RELEASE_MS, 4000.0f);
+    (void)render_blocks(engine, 4);
+    push_midi(engine, 0, 0x90u, 60, 100);
+    push_midi(engine, 0, 0x90u, 64, 100);
+    push_midi(engine, 0, 0x90u, 67, 100);
+    CHECK(render_blocks(engine, 8).peak > 1.0e-2f);
+    stage_reset(engine);
+    const AudioStats immediate = render_blocks(engine, 2);
+    CHECK(immediate.finite);
+    CHECK(immediate.peak < 1.0e-6f);
+
+    std::vector<float> second_left;
+    std::vector<float> second_right;
+    const AudioStats second = capture_fresh_note(second_left, second_right);
+    CHECK(second.finite);
+    CHECK(rms_difference(first_left, second_left) < 1.0e-6f);
+    CHECK(rms_difference(first_right, second_right) < 1.0e-6f);
+
+    // Panic All Notes Off (CC123) releases and silences the synth cleanly.
+    set_param(engine, STAGE_PARAM_SYNTH_RELEASE_MS, 5.0f);
+    (void)render_blocks(engine, 4);
+    push_midi(engine, 0, 0x90u, 60, 100);
+    push_midi(engine, 0, 0x90u, 67, 100);
+    CHECK(render_blocks(engine, 4).peak > 1.0e-3f);
+    push_midi(engine, 0, 0xB0u, 123, 0);
+    (void)render_blocks(engine, 64);
+    const AudioStats silent = render_blocks(engine, 4);
+    CHECK(silent.finite);
+    CHECK(silent.peak < 1.0e-5f);
+
+    stage_destroy(engine);
+}
+
 } // namespace
 
 int main() {
@@ -830,6 +1170,10 @@ int main() {
     test_synth_triangle_contour();
     test_synth_transpose_exact_frames_and_range();
     test_synth_disable_and_reenable();
+    test_synth_osc2_unison_and_smoothing();
+    test_synth_filter_stability_high_resonance_and_drive();
+    test_synth_velocity_envelope_and_lfo();
+    test_synth_reset_and_panic_clean_state();
     test_split_and_layer();
     test_three_slot_layer_and_parameter_ids();
 

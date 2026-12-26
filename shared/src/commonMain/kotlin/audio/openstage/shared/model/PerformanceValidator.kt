@@ -33,6 +33,10 @@ object PerformanceLimits {
     const val MAX_ATTACK_RELEASE_MS = 5000.0f
     const val MIN_MOD_RATE_HZ = 0.05f
     const val MAX_MOD_RATE_HZ = 10.0f
+    const val MAX_SYNTH_LFO_RATE_HZ = 20.0f
+    const val MIN_UNISON_VOICES = 1
+    const val MAX_UNISON_VOICES = 4
+    const val MAX_LFO_PITCH_SEMITONES = 12.0f
     const val MIN_DELAY_TIME_MS = 1.0f
     const val MAX_DELAY_TIME_MS = 2000.0f
     const val MAX_DELAY_FEEDBACK = 0.95f
@@ -173,6 +177,56 @@ object PerformanceValidator {
             PerformanceLimits.MIN_ATTACK_RELEASE_MS,
             PerformanceLimits.MAX_ATTACK_RELEASE_MS,
         )
+        val synth = performance.synth
+        finiteRange("synth.osc2Mix", synth.osc2Mix, PerformanceLimits.MIN_FX_MIX, PerformanceLimits.MAX_FX_MIX)
+        finiteRange(
+            "synth.osc2Semitones",
+            synth.osc2Semitones,
+            PerformanceLimits.MIN_TRANSPOSE.toFloat(),
+            PerformanceLimits.MAX_TRANSPOSE.toFloat(),
+        )
+        intRange(
+            "synth.unisonVoices",
+            synth.unisonVoices,
+            PerformanceLimits.MIN_UNISON_VOICES,
+            PerformanceLimits.MAX_UNISON_VOICES,
+        )
+        finiteRange("synth.unisonDetune", synth.unisonDetune, PerformanceLimits.MIN_FX_MIX, PerformanceLimits.MAX_FX_MIX)
+        finiteRange("synth.filterEnvAmount", synth.filterEnvAmount, PerformanceLimits.MIN_FX_MIX, PerformanceLimits.MAX_FX_MIX)
+        finiteRange(
+            "synth.filterEnvAttackMs",
+            synth.filterEnvAttackMs,
+            PerformanceLimits.MIN_ATTACK_RELEASE_MS,
+            PerformanceLimits.MAX_ATTACK_RELEASE_MS,
+        )
+        finiteRange(
+            "synth.filterEnvDecayMs",
+            synth.filterEnvDecayMs,
+            PerformanceLimits.MIN_ATTACK_RELEASE_MS,
+            PerformanceLimits.MAX_ATTACK_RELEASE_MS,
+        )
+        finiteRange("synth.filterEnvSustain", synth.filterEnvSustain, PerformanceLimits.MIN_FX_MIX, PerformanceLimits.MAX_FX_MIX)
+        finiteRange(
+            "synth.filterEnvReleaseMs",
+            synth.filterEnvReleaseMs,
+            PerformanceLimits.MIN_ATTACK_RELEASE_MS,
+            PerformanceLimits.MAX_ATTACK_RELEASE_MS,
+        )
+        finiteRange("synth.drive", synth.drive, PerformanceLimits.MIN_FX_MIX, PerformanceLimits.MAX_FX_MIX)
+        finiteRange("synth.velocitySensitivity", synth.velocitySensitivity, PerformanceLimits.MIN_FX_MIX, PerformanceLimits.MAX_FX_MIX)
+        finiteRange(
+            "synth.lfoRateHz",
+            synth.lfoRateHz,
+            PerformanceLimits.MIN_MOD_RATE_HZ,
+            PerformanceLimits.MAX_SYNTH_LFO_RATE_HZ,
+        )
+        finiteRange(
+            "synth.lfoPitchSemitones",
+            synth.lfoPitchSemitones,
+            PerformanceLimits.MIN_FX_MIX,
+            PerformanceLimits.MAX_LFO_PITCH_SEMITONES,
+        )
+        finiteRange("synth.lfoCutoffDepth", synth.lfoCutoffDepth, PerformanceLimits.MIN_FX_MIX, PerformanceLimits.MAX_FX_MIX)
 
         // FX rack.
         val fx = performance.fx

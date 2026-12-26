@@ -76,6 +76,21 @@ object StageParamMapper {
     const val SYNTH_RESONANCE: UInt = 407u
     const val SYNTH_ATTACK_MS: UInt = 408u
     const val SYNTH_RELEASE_MS: UInt = 409u
+    const val SYNTH_OSC2_WAVEFORM: UInt = 410u
+    const val SYNTH_OSC2_MIX: UInt = 411u
+    const val SYNTH_OSC2_SEMITONES: UInt = 412u
+    const val SYNTH_UNISON_VOICES: UInt = 413u
+    const val SYNTH_UNISON_DETUNE: UInt = 414u
+    const val SYNTH_FILTER_ENV_AMOUNT: UInt = 415u
+    const val SYNTH_FILTER_ENV_ATTACK_MS: UInt = 416u
+    const val SYNTH_FILTER_ENV_DECAY_MS: UInt = 417u
+    const val SYNTH_FILTER_ENV_SUSTAIN: UInt = 418u
+    const val SYNTH_FILTER_ENV_RELEASE_MS: UInt = 419u
+    const val SYNTH_DRIVE: UInt = 420u
+    const val SYNTH_VELOCITY_SENS: UInt = 421u
+    const val SYNTH_LFO_RATE_HZ: UInt = 422u
+    const val SYNTH_LFO_PITCH_SEMITONES: UInt = 423u
+    const val SYNTH_LFO_CUTOFF_DEPTH: UInt = 424u
 
     fun dbToLinearGain(db: Float): Float {
         if (!db.isFinite()) return 0.0f
@@ -96,6 +111,7 @@ object StageParamMapper {
         SynthWaveform.SAW -> 1.0f
         SynthWaveform.SQUARE -> 2.0f
         SynthWaveform.TRIANGLE -> 3.0f
+        SynthWaveform.PULSE -> 4.0f
     }
 
     fun fxModTypeValue(type: FxModType): Float = when (type) {
@@ -147,6 +163,21 @@ object StageParamMapper {
         add(SYNTH_RESONANCE, synth.resonance)
         add(SYNTH_ATTACK_MS, synth.attackMs)
         add(SYNTH_RELEASE_MS, synth.releaseMs)
+        add(SYNTH_OSC2_WAVEFORM, waveformValue(synth.osc2Waveform))
+        add(SYNTH_OSC2_MIX, synth.osc2Mix)
+        add(SYNTH_OSC2_SEMITONES, synth.osc2Semitones)
+        add(SYNTH_UNISON_VOICES, synth.unisonVoices.toFloat())
+        add(SYNTH_UNISON_DETUNE, synth.unisonDetune)
+        add(SYNTH_FILTER_ENV_AMOUNT, synth.filterEnvAmount)
+        add(SYNTH_FILTER_ENV_ATTACK_MS, synth.filterEnvAttackMs)
+        add(SYNTH_FILTER_ENV_DECAY_MS, synth.filterEnvDecayMs)
+        add(SYNTH_FILTER_ENV_SUSTAIN, synth.filterEnvSustain)
+        add(SYNTH_FILTER_ENV_RELEASE_MS, synth.filterEnvReleaseMs)
+        add(SYNTH_DRIVE, synth.drive)
+        add(SYNTH_VELOCITY_SENS, synth.velocitySensitivity)
+        add(SYNTH_LFO_RATE_HZ, synth.lfoRateHz)
+        add(SYNTH_LFO_PITCH_SEMITONES, synth.lfoPitchSemitones)
+        add(SYNTH_LFO_CUTOFF_DEPTH, synth.lfoCutoffDepth)
 
         // Global FX rack.
         val fx = performance.fx

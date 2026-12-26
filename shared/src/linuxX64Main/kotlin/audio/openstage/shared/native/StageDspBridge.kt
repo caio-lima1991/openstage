@@ -79,6 +79,7 @@ object StageDspBridge {
         SynthWaveform.SAW -> 1.0f
         SynthWaveform.SQUARE -> 2.0f
         SynthWaveform.TRIANGLE -> 3.0f
+        SynthWaveform.PULSE -> 4.0f
     }
 
     fun fxModTypeValue(type: FxModType): Float = when (type) {

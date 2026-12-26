@@ -59,6 +59,21 @@ class PerformanceSerializationTest {
             resonance = 0.65f,
             attackMs = 12.0f,
             releaseMs = 250.0f,
+            osc2Waveform = SynthWaveform.PULSE,
+            osc2Mix = 0.45f,
+            osc2Semitones = -7.0f,
+            unisonVoices = 3,
+            unisonDetune = 0.6f,
+            filterEnvAmount = 0.7f,
+            filterEnvAttackMs = 15.0f,
+            filterEnvDecayMs = 280.0f,
+            filterEnvSustain = 0.35f,
+            filterEnvReleaseMs = 190.0f,
+            drive = 0.3f,
+            velocitySensitivity = 0.85f,
+            lfoRateHz = 5.2f,
+            lfoPitchSemitones = 1.5f,
+            lfoCutoffDepth = 0.35f,
         ),
         fx = FxSettings(
             enabled = true,
@@ -152,6 +167,13 @@ class PerformanceSerializationTest {
         val decoded = PerformanceJson.decode(json)
         assertEquals(1, decoded.schemaVersion)
         assertEquals(MidiCcTarget.PIANO_VOLUME_DB, decoded.midiCc.bindingFor(7)?.target)
+        assertEquals(SynthWaveform.SAW, decoded.synth.osc2Waveform)
+        assertEquals(0.0f, decoded.synth.osc2Mix)
+        assertEquals(1, decoded.synth.unisonVoices)
+        assertEquals(0.0f, decoded.synth.unisonDetune)
+        assertEquals(0.0f, decoded.synth.drive)
+        assertEquals(1.0f, decoded.synth.velocitySensitivity)
+        assertEquals(5.0f, decoded.synth.lfoRateHz)
         assertEquals(decoded, PerformanceJson.decode(PerformanceJson.encode(decoded)))
     }
 

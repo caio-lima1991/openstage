@@ -64,10 +64,21 @@ typedef enum StageSlotId {
  *   organ drawbars      0 .. 8 (default upper manual 8,8,6,0,0,0,0,0,0)
  *   organ percussion    >= 0.5 means enabled
  *   organ Leslie speed  StageLeslieSpeed (default slow)
- *   synth waveform      StageSynthWaveform
+ *   synth waveform      StageSynthWaveform (0 .. 4)
  *   synth cutoff        20 .. 20000 Hz
  *   synth resonance     0.0 .. 1.0 (normalized)
  *   synth attack/release 0 .. 5000 ms
+ *   synth osc2 waveform StageSynthWaveform (0 .. 4)
+ *   synth osc2 mix      0.0 .. 1.0
+ *   synth osc2 semitones -24 .. +24 (fractional for fine detune)
+ *   synth unison voices 1 .. 4
+ *   synth unison detune 0.0 .. 1.0 (spread up to +-25 cents)
+ *   synth drive         0.0 .. 1.0
+ *   synth filter env    amount 0.0 .. 1.0; ADSR times 0 .. 5000 ms;
+ *                       sustain 0.0 .. 1.0
+ *   synth velocity sens 0.0 .. 1.0
+ *   synth LFO           rate 0.05 .. 20 Hz; pitch 0 .. 12 semitones;
+ *                       cutoff depth 0.0 .. 1.0
  *   FX enable/bypass     >= 0.5 means enabled
  *   FX EQ gains          -18 .. +18 dB (default 0)
  *   FX drive/mix/depth   0.0 .. 1.0
@@ -172,8 +183,23 @@ typedef enum StageParamId {
     STAGE_PARAM_SYNTH_RESONANCE = 407,
     STAGE_PARAM_SYNTH_ATTACK_MS = 408,
     STAGE_PARAM_SYNTH_RELEASE_MS = 409,
+    STAGE_PARAM_SYNTH_OSC2_WAVEFORM = 410,
+    STAGE_PARAM_SYNTH_OSC2_MIX = 411,
+    STAGE_PARAM_SYNTH_OSC2_SEMITONES = 412,
+    STAGE_PARAM_SYNTH_UNISON_VOICES = 413,
+    STAGE_PARAM_SYNTH_UNISON_DETUNE = 414,
+    STAGE_PARAM_SYNTH_FILTER_ENV_AMOUNT = 415,
+    STAGE_PARAM_SYNTH_FILTER_ENV_ATTACK_MS = 416,
+    STAGE_PARAM_SYNTH_FILTER_ENV_DECAY_MS = 417,
+    STAGE_PARAM_SYNTH_FILTER_ENV_SUSTAIN = 418,
+    STAGE_PARAM_SYNTH_FILTER_ENV_RELEASE_MS = 419,
+    STAGE_PARAM_SYNTH_DRIVE = 420,
+    STAGE_PARAM_SYNTH_VELOCITY_SENS = 421,
+    STAGE_PARAM_SYNTH_LFO_RATE_HZ = 422,
+    STAGE_PARAM_SYNTH_LFO_PITCH_SEMITONES = 423,
+    STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH = 424,
 
-    STAGE_PARAM_COUNT = 410
+    STAGE_PARAM_COUNT = 425
 } StageParamId;
 
 /* Organ Leslie speed control values (STAGE_PARAM_ORGAN_LESLIE_SPEED). */
@@ -188,7 +214,8 @@ typedef enum StageSynthWaveform {
     STAGE_SYNTH_WAVE_SINE = 0,
     STAGE_SYNTH_WAVE_SAW = 1,
     STAGE_SYNTH_WAVE_SQUARE = 2,
-    STAGE_SYNTH_WAVE_TRIANGLE = 3
+    STAGE_SYNTH_WAVE_TRIANGLE = 3,
+    STAGE_SYNTH_WAVE_PULSE = 4
 } StageSynthWaveform;
 
 /* FX modulation type values (STAGE_PARAM_FX_MOD_TYPE). */

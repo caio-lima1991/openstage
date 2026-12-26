@@ -60,6 +60,21 @@ class NativeBridgeTest {
             resonance = 0.35f,
             attackMs = 8.0f,
             releaseMs = 180.0f,
+            osc2Waveform = SynthWaveform.PULSE,
+            osc2Mix = 0.4f,
+            osc2Semitones = -7.0f,
+            unisonVoices = 3,
+            unisonDetune = 0.5f,
+            filterEnvAmount = 0.6f,
+            filterEnvAttackMs = 10.0f,
+            filterEnvDecayMs = 250.0f,
+            filterEnvSustain = 0.4f,
+            filterEnvReleaseMs = 180.0f,
+            drive = 0.25f,
+            velocitySensitivity = 0.8f,
+            lfoRateHz = 5.5f,
+            lfoPitchSemitones = 1.2f,
+            lfoCutoffDepth = 0.3f,
         ),
         fx = FxSettings(
             enabled = true,
@@ -156,6 +171,24 @@ class NativeBridgeTest {
         assertEquals(1.0f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_ORGAN_PERCUSSION))
         assertEquals(1.0f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_ORGAN_LESLIE_SPEED))
         assertEquals(1800.0f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_CUTOFF_HZ))
+        assertEquals(
+            4.0f,
+            calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_OSC2_WAVEFORM),
+        )
+        assertEquals(0.4f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_OSC2_MIX))
+        assertEquals(-7.0f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_OSC2_SEMITONES))
+        assertEquals(3.0f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_UNISON_VOICES))
+        assertEquals(0.5f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_UNISON_DETUNE))
+        assertEquals(0.6f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_FILTER_ENV_AMOUNT))
+        assertEquals(10.0f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_FILTER_ENV_ATTACK_MS))
+        assertEquals(250.0f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_FILTER_ENV_DECAY_MS))
+        assertEquals(0.4f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_FILTER_ENV_SUSTAIN))
+        assertEquals(180.0f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_FILTER_ENV_RELEASE_MS))
+        assertEquals(0.25f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_DRIVE))
+        assertEquals(0.8f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_VELOCITY_SENS))
+        assertEquals(5.5f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_LFO_RATE_HZ))
+        assertEquals(1.2f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_LFO_PITCH_SEMITONES))
+        assertEquals(0.3f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH))
         assertEquals(0.25f, calls.getValue(audio.openstage.shared.cinterop.STAGE_PARAM_FX_DELAY_FEEDBACK))
     }
 

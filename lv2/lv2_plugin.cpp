@@ -46,7 +46,7 @@ constexpr uint32_t kPortNotifyOut = 1;
 constexpr uint32_t kPortOutLeft = 2;
 constexpr uint32_t kPortOutRight = 3;
 constexpr uint32_t kPortMasterGain = 4;
-constexpr uint32_t kPortCount = 56;
+constexpr uint32_t kPortCount = 71;
 
 constexpr std::size_t kControlCount =
     static_cast<std::size_t>(kPortCount - kPortMasterGain);
@@ -109,6 +109,21 @@ constexpr StageParamId kControlParams[kControlCount] = {
     STAGE_PARAM_FX_REVERB_MIX,
     STAGE_PARAM_FX_REVERB_ROOM_SIZE,
     STAGE_PARAM_FX_REVERB_DECAY,
+    STAGE_PARAM_SYNTH_OSC2_WAVEFORM,
+    STAGE_PARAM_SYNTH_OSC2_MIX,
+    STAGE_PARAM_SYNTH_OSC2_SEMITONES,
+    STAGE_PARAM_SYNTH_UNISON_VOICES,
+    STAGE_PARAM_SYNTH_UNISON_DETUNE,
+    STAGE_PARAM_SYNTH_FILTER_ENV_AMOUNT,
+    STAGE_PARAM_SYNTH_FILTER_ENV_ATTACK_MS,
+    STAGE_PARAM_SYNTH_FILTER_ENV_DECAY_MS,
+    STAGE_PARAM_SYNTH_FILTER_ENV_SUSTAIN,
+    STAGE_PARAM_SYNTH_FILTER_ENV_RELEASE_MS,
+    STAGE_PARAM_SYNTH_DRIVE,
+    STAGE_PARAM_SYNTH_VELOCITY_SENS,
+    STAGE_PARAM_SYNTH_LFO_RATE_HZ,
+    STAGE_PARAM_SYNTH_LFO_PITCH_SEMITONES,
+    STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH,
 };
 
 // All URIs are mapped once, during instantiate().  The audio thread only

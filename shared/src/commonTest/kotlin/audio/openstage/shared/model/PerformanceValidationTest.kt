@@ -90,6 +90,65 @@ class PerformanceValidationTest {
     }
 
     @Test
+    fun synthAdvancedParamsAreValidated() {
+        val invalid = Performance(
+            synth = SynthSlot(
+                osc2Mix = 1.1f,
+                osc2Semitones = -25.0f,
+                unisonVoices = 5,
+                unisonDetune = -0.1f,
+                filterEnvAmount = 1.1f,
+                filterEnvAttackMs = 5001.0f,
+                filterEnvDecayMs = -1.0f,
+                filterEnvSustain = 1.1f,
+                filterEnvReleaseMs = 5001.0f,
+                drive = 1.1f,
+                velocitySensitivity = -0.1f,
+                lfoRateHz = 20.1f,
+                lfoPitchSemitones = 12.1f,
+                lfoCutoffDepth = 1.1f,
+            ),
+        )
+        val paths = invalid.validate().map { it.path }.toSet()
+        listOf(
+            "synth.osc2Mix",
+            "synth.osc2Semitones",
+            "synth.unisonVoices",
+            "synth.unisonDetune",
+            "synth.filterEnvAmount",
+            "synth.filterEnvAttackMs",
+            "synth.filterEnvDecayMs",
+            "synth.filterEnvSustain",
+            "synth.filterEnvReleaseMs",
+            "synth.drive",
+            "synth.velocitySensitivity",
+            "synth.lfoRateHz",
+            "synth.lfoPitchSemitones",
+            "synth.lfoCutoffDepth",
+        ).forEach { assertTrue(it in paths, "missing validation path $it") }
+
+        val valid = Performance(
+            synth = SynthSlot(
+                osc2Mix = 1.0f,
+                osc2Semitones = -24.0f,
+                unisonVoices = 4,
+                unisonDetune = 1.0f,
+                filterEnvAmount = 1.0f,
+                filterEnvAttackMs = 5000.0f,
+                filterEnvDecayMs = 0.0f,
+                filterEnvSustain = 1.0f,
+                filterEnvReleaseMs = 5000.0f,
+                drive = 1.0f,
+                velocitySensitivity = 1.0f,
+                lfoRateHz = 20.0f,
+                lfoPitchSemitones = 12.0f,
+                lfoCutoffDepth = 1.0f,
+            ),
+        )
+        assertTrue(valid.validate().isEmpty())
+    }
+
+    @Test
     fun fxParamsAreValidated() {
         val invalid = Performance(
             fx = FxSettings(

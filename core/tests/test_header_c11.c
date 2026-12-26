@@ -24,5 +24,11 @@ int main(void) {
     if (STAGE_ABI_VERSION != 1) {
         return 3;
     }
+    if (STAGE_SYNTH_WAVE_PULSE != 4) {
+        return 4;
+    }
+    if (STAGE_PARAM_COUNT != 425) {
+        return 5;
+    }
     return 0;
 }

@@ -19,6 +19,7 @@ enum class SynthWaveform {
     SAW,
     SQUARE,
     TRIANGLE,
+    PULSE,
 }
 
 /** Modulation types matching [StageFxModType] in stage_dsp.h. */
@@ -58,7 +59,7 @@ data class OrganSlot(
     }
 }
 
-/** Synth slot (built-in PolyBLEP subtractive synth). */
+/** Synth slot (built-in PolyBLEP virtual-analog subtractive synth). */
 @Serializable
 data class SynthSlot(
     val enabled: Boolean = false,
@@ -71,6 +72,21 @@ data class SynthSlot(
     val resonance: Float = 0.2f,
     val attackMs: Float = 5.0f,
     val releaseMs: Float = 120.0f,
+    val osc2Waveform: SynthWaveform = SynthWaveform.SAW,
+    val osc2Mix: Float = 0.0f,
+    val osc2Semitones: Float = 0.0f,
+    val unisonVoices: Int = 1,
+    val unisonDetune: Float = 0.0f,
+    val filterEnvAmount: Float = 0.0f,
+    val filterEnvAttackMs: Float = 5.0f,
+    val filterEnvDecayMs: Float = 300.0f,
+    val filterEnvSustain: Float = 0.3f,
+    val filterEnvReleaseMs: Float = 200.0f,
+    val drive: Float = 0.0f,
+    val velocitySensitivity: Float = 1.0f,
+    val lfoRateHz: Float = 5.0f,
+    val lfoPitchSemitones: Float = 0.0f,
+    val lfoCutoffDepth: Float = 0.0f,
 )
 
 /** Three-band equalizer stage. */

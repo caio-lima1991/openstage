@@ -127,6 +127,35 @@ constexpr uint32_t kSynthAttackMsId =
     static_cast<uint32_t>(STAGE_PARAM_SYNTH_ATTACK_MS);
 constexpr uint32_t kSynthReleaseMsId =
     static_cast<uint32_t>(STAGE_PARAM_SYNTH_RELEASE_MS);
+constexpr uint32_t kSynthOsc2WaveformId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_OSC2_WAVEFORM);
+constexpr uint32_t kSynthOsc2MixId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_OSC2_MIX);
+constexpr uint32_t kSynthOsc2SemitonesId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_OSC2_SEMITONES);
+constexpr uint32_t kSynthUnisonVoicesId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_UNISON_VOICES);
+constexpr uint32_t kSynthUnisonDetuneId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_UNISON_DETUNE);
+constexpr uint32_t kSynthFilterEnvAmountId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_FILTER_ENV_AMOUNT);
+constexpr uint32_t kSynthFilterEnvAttackMsId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_FILTER_ENV_ATTACK_MS);
+constexpr uint32_t kSynthFilterEnvDecayMsId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_FILTER_ENV_DECAY_MS);
+constexpr uint32_t kSynthFilterEnvSustainId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_FILTER_ENV_SUSTAIN);
+constexpr uint32_t kSynthFilterEnvReleaseMsId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_FILTER_ENV_RELEASE_MS);
+constexpr uint32_t kSynthDriveId = static_cast<uint32_t>(STAGE_PARAM_SYNTH_DRIVE);
+constexpr uint32_t kSynthVelocitySensId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_VELOCITY_SENS);
+constexpr uint32_t kSynthLfoRateHzId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_LFO_RATE_HZ);
+constexpr uint32_t kSynthLfoPitchSemitonesId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_LFO_PITCH_SEMITONES);
+constexpr uint32_t kSynthLfoCutoffDepthId =
+    static_cast<uint32_t>(STAGE_PARAM_SYNTH_LFO_CUTOFF_DEPTH);
 
 struct MidiEvent {
     uint32_t frame_offset{0};
@@ -174,7 +203,7 @@ bool is_known_param(uint32_t id) noexcept {
     if (id >= kOrganEnableId && id <= kOrganLeslieSpeedId) {
         return true;
     }
-    if (id >= kSynthEnableId && id <= kSynthReleaseMsId) {
+    if (id >= kSynthEnableId && id <= kSynthLfoCutoffDepthId) {
         return true;
     }
     return id >= kFxDriveId && id <= kFxEnableId;
@@ -536,8 +565,10 @@ void StageEngine::apply_param(uint32_t param_id, float value) noexcept {
         return;
     }
     if (param_id == kSynthWaveformId) {
-        const int waveform =
-            std::clamp(static_cast<int>(std::lround(value)), 0, 3);
+        const int waveform = std::clamp(
+            static_cast<int>(std::lround(value)),
+            static_cast<int>(STAGE_SYNTH_WAVE_SINE),
+            static_cast<int>(STAGE_SYNTH_WAVE_PULSE));
         synth_slot_.set_waveform(waveform);
         return;
     }
@@ -555,6 +586,72 @@ void StageEngine::apply_param(uint32_t param_id, float value) noexcept {
     }
     if (param_id == kSynthReleaseMsId) {
         synth_slot_.set_release_ms(clampf(value, 0.0f, 5000.0f));
+        return;
+    }
+    if (param_id == kSynthOsc2WaveformId) {
+        const int waveform = std::clamp(
+            static_cast<int>(std::lround(value)),
+            static_cast<int>(STAGE_SYNTH_WAVE_SINE),
+            static_cast<int>(STAGE_SYNTH_WAVE_PULSE));
+        synth_slot_.set_osc2_waveform(waveform);
+        return;
+    }
+    if (param_id == kSynthOsc2MixId) {
+        synth_slot_.set_osc2_mix(clampf(value, 0.0f, 1.0f));
+        return;
+    }
+    if (param_id == kSynthOsc2SemitonesId) {
+        synth_slot_.set_osc2_semitones(clampf(value, -24.0f, 24.0f));
+        return;
+    }
+    if (param_id == kSynthUnisonVoicesId) {
+        const int voices =
+            std::clamp(static_cast<int>(std::lround(value)), 1, 4);
+        synth_slot_.set_unison_voices(voices);
+        return;
+    }
+    if (param_id == kSynthUnisonDetuneId) {
+        synth_slot_.set_unison_detune(clampf(value, 0.0f, 1.0f));
+        return;
+    }
+    if (param_id == kSynthFilterEnvAmountId) {
+        synth_slot_.set_filter_env_amount(clampf(value, 0.0f, 1.0f));
+        return;
+    }
+    if (param_id == kSynthFilterEnvAttackMsId) {
+        synth_slot_.set_filter_env_attack_ms(clampf(value, 0.0f, 5000.0f));
+        return;
+    }
+    if (param_id == kSynthFilterEnvDecayMsId) {
+        synth_slot_.set_filter_env_decay_ms(clampf(value, 0.0f, 5000.0f));
+        return;
+    }
+    if (param_id == kSynthFilterEnvSustainId) {
+        synth_slot_.set_filter_env_sustain(clampf(value, 0.0f, 1.0f));
+        return;
+    }
+    if (param_id == kSynthFilterEnvReleaseMsId) {
+        synth_slot_.set_filter_env_release_ms(clampf(value, 0.0f, 5000.0f));
+        return;
+    }
+    if (param_id == kSynthDriveId) {
+        synth_slot_.set_drive(clampf(value, 0.0f, 1.0f));
+        return;
+    }
+    if (param_id == kSynthVelocitySensId) {
+        synth_slot_.set_velocity_sensitivity(clampf(value, 0.0f, 1.0f));
+        return;
+    }
+    if (param_id == kSynthLfoRateHzId) {
+        synth_slot_.set_lfo_rate_hz(clampf(value, 0.05f, 20.0f));
+        return;
+    }
+    if (param_id == kSynthLfoPitchSemitonesId) {
+        synth_slot_.set_lfo_pitch_semitones(clampf(value, 0.0f, 12.0f));
+        return;
+    }
+    if (param_id == kSynthLfoCutoffDepthId) {
+        synth_slot_.set_lfo_cutoff_depth(clampf(value, 0.0f, 1.0f));
         return;
     }
 }
